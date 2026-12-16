@@ -1,6 +1,9 @@
 # build output (made by `npm run build`, packaged by tools/package.sh)
 dist/
-release/
+# the install zips are kept in the repo so a Deck or PC can install straight from a link;
+# the folder they are built from is not
+release/*
+!release/*.zip
 
 # dependencies
 node_modules/
@@ -9,3 +12,6 @@ package-lock.json
 # python
 __pycache__/
 *.pyc
+
+# macOS
+.DS_Store
