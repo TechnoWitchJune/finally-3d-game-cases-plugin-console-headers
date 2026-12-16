@@ -1,0 +1,11 @@
+# build output (made by `npm run build`, packaged by tools/package.sh)
+dist/
+release/
+
+# dependencies
+node_modules/
+package-lock.json
+
+# python
+__pycache__/
+*.pyc

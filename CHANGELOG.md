@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.12.0
+
+### Console overlays from SteamGridDB (new)
+- Paste a SteamGridDB image address in *Looks → Colours → Console overlays* and the frame is downloaded straight to the Deck; no Desktop Mode, no file copying. You can still drop pictures into the folder by hand.
+- Overlays are their own group at the top of every look list, so picking the right system for a **collection** is one press: every game in it gets that console's printed cover with its own art inside the window.
+- Frames no longer have to be 2:3. A frame whose shape doesn't match a cover keeps its own shape and is centred on a blacked-out background instead of being stretched; close shapes stretch as before.
+- Overlays can be removed from the panel, and any game or collection using one is cleaned up with it.
+- Only `https://…steamgriddb.com` addresses are accepted, the file type is checked from its first bytes (not its name), and the size is capped at 2 MB.
+
+### Cases on Home's banner art (new)
+- The game you played last on Home uses wide banner art instead of a portrait cover, so it was the one tile that stayed flat while everything around it was a case. *Banner art too*, under "Also on Home and game pages", gives it one as well.
+- The hinge, colour band and sleeve edge are laid out for a wide cover, so they read at the same thickness as on a portrait case rather than being stretched.
+
+### Shine colour (new)
+- The foil shine's colour is yours now: hue, strength, brightness and opacity sliders under *Effects → Foil shine on hover*, with a live preview, as in the CSS Loader theme's "Game Cover Shine Animation Color". Default is the same plain white as before.
+
+### Fixed
+- **The disc's rim never drew, and its hub was the wrong size.** The rings are written as fractions of the disc's radius, but CSS measures a radial gradient to the farthest corner, which on a square is 1.41x that. Every ring sat ~41% too far out and the rim highlight at 96-98% fell outside the disc entirely. The rings now use `closest-side` and the hub matches a real CD (15 mm hole, 26 mm clamping ring on 120 mm).
+- **The insert animation showed a blank disc for non-Steam games.** Steam's own cover addresses (`/assets/<id>/…`) exist only for real Steam app ids, so for a Playnite, emulator or launcher shortcut three of the four addresses tried were certain misses and the case fell back to a plain colour. Shortcuts are now recognised and skipped, Steam's capsule art is asked for them too instead of being pre-filtered out, and more of your own art is tried.
+- **A cover that hadn't finished loading was used as artwork anyway.** Steam loads covers lazily, so its address can still be a placeholder; it is now checked before use and otherwise joins the search with the rest.
+- A hand-made cover that is nearly square is no longer rejected as "not a portrait cover".
+- *Check what it found* and the saved report now explain where the last animation's artwork came from: the game it asked for, whether its cover was on screen, every address tried and what each one did. One press diagnoses a blank disc.
+
 ## 1.11.1
 ### Near-zero cost
 - **Resting covers are flat now.** Before, every cover on screen was a full 3D object with its own GPU layers (in a 36-game Home row: 210 promoted elements and 70 3D overlay layers on top of Steam's own). Now resting covers are plain 2D paint with the same look (gloss, band, sleeve, wear, shadow): 0 extra layers. Only the game you are on becomes 3D, and it stays 3D until it has turned back, so the turn in and out look the same as before.

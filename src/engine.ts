@@ -89,10 +89,45 @@ export function customPalette(c: CustomColor): Pal {
 }
 
 
+// ---------- the foil shine's colour ----------
+// Kept as "#rrggbb" so it can be typed in and matches what the CSS Loader theme calls the
+// "Game Cover Shine Animation Color"; the panel edits it with hue / strength / brightness sliders.
+export const HEX_OK = /^#[0-9a-fA-F]{6}$/;
+
+export function hslToHex(h: number, s: number, l: number): string {
+  const S = Math.max(0, Math.min(100, s)) / 100, L = Math.max(0, Math.min(100, l)) / 100;
+  const k = (n: number) => (n + ((h % 360) + 360) % 360 / 30) % 12;
+  const a = S * Math.min(L, 1 - L);
+  const f = (n: number) => Math.round(255 * (L - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))));
+  return "#" + [f(0), f(8), f(4)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+export function hexToHsl(hex: string): { h: number; s: number; l: number } {
+  if (!HEX_OK.test(hex)) return { h: 0, s: 0, l: 100 };
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  const l = (mx + mn) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d !== 0) {
+    if (mx === r) h = 60 * (((g - b) / d) % 6);
+    else if (mx === g) h = 60 * ((b - r) / d + 2);
+    else h = 60 * ((r - g) / d + 4);
+  }
+  return { h: Math.round((h + 360) % 360), s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+
+/** The shine colour as an rgba() string, ready for a gradient stop. */
+export function shineRgba(s: Settings): string {
+  const hex = HEX_OK.test(s.shineColor) ? s.shineColor : "#ffffff";
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `rgba(${r},${g},${b},${(Math.max(0, Math.min(100, s.shineOpacity)) / 100).toFixed(3)})`;
+}
+
 // ---------- templates (frame pictures, e.g. the SteamGridDB console templates) ----------
 // A template is a 2:3 picture of a case front (border, logo bar) with a dark, empty window. The game's cover art is shown
 // inside the window and the frame is drawn over it. They come from a folder (see main.py) and are registered here.
-export interface TemplateInfo { id: string; name: string; url: string; win: { l: number; t: number; r: number; b: number }; pal: Pal }
+export interface TemplateInfo { id: string; name: string; url: string; win: { l: number; t: number; r: number; b: number }; pal: Pal; ar: number }
 export interface TemplateIn { name: string; url: string; win?: number[] | null }
 export const TEMPLATES: Record<string, TemplateInfo> = {};
 export const TPL_PREFIX = "tpl:";
@@ -157,7 +192,7 @@ export function analyzeTemplate(img: HTMLImageElement, win?: number[] | null): {
   return { win: w, pal: { a: mix(0.18), b: mix(-0.55), band: "rgba(0,0,0,0)", text: L > 140 ? "#111111" : "#ffffff", line: L > 140 ? "rgba(0,0,0,.2)" : "rgba(255,255,255,.28)" } };
 }
 
-export function registerTemplates(list: { id: string; name: string; url: string; win: TemplateInfo["win"]; pal: Pal }[]): void {
+export function registerTemplates(list: TemplateInfo[]): void {
   Object.keys(TEMPLATES).forEach((k) => delete TEMPLATES[k]);
   list.forEach((t) => { TEMPLATES[t.id] = t; });
 }
@@ -172,7 +207,9 @@ export function loadTemplates(doc: Document, items: TemplateIn[]): Promise<Templ
       try {
         if (im.naturalWidth < 60 || im.naturalHeight < 60) { resolve(null); return; }
         const a = analyzeTemplate(im, it.win);
-        resolve({ id: tplId(it.name), name: it.name, url: it.url, win: a.win, pal: a.pal });
+        // the frame's own shape, so a 2:3 console frame is not stretched across a wide cover (see syncTemplate)
+        const ar = im.naturalWidth / im.naturalHeight;
+        resolve({ id: tplId(it.name), name: it.name, url: it.url, win: a.win, pal: a.pal, ar: isFinite(ar) && ar > 0 ? ar : 2 / 3 });
       } catch (e) { resolve(null); }
     };
     im.onerror = () => resolve(null);
@@ -190,15 +227,23 @@ function tplCss(): string {
     // the hole in the frame is a hair smaller than the window and the art a hair bigger, so no seam shows between them
     const e = 0.004, ax = (v: number) => Math.max(0, v - 0.008);
     const hole = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${pc(w.l + e)} ${pc(w.t + e)}, ${pc(w.l + e)} ${pc(1 - w.b - e)}, ${pc(1 - w.r - e)} ${pc(1 - w.b - e)}, ${pc(1 - w.r - e)} ${pc(w.t + e)}, ${pc(w.l + e)} ${pc(w.t + e)})`;
-    return `[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }
-[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="frame"] { background-image: url(${JSON.stringify(t.url)}); -webkit-clip-path: ${hole}; clip-path: ${hole}; }`;
+    return `[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }
+[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="frame"] { background-image: url(${JSON.stringify(t.url)}); -webkit-clip-path: ${hole}; clip-path: ${hole}; }`;
   }).join("\n");
   return `
-/* template frames: the game's art in the window, the frame picture over it */
+/* template frames: the game's art in the window, the frame picture over it.
+   The frame and the art live in a "fit" box that carries the frame's own shape. The window cut-out above is in
+   percentages, so it only lines up with the frame while the two share a box: that is what the fit box is for.
+   A 2:3 console frame on a wide cover (Home's banner) is centred at its own shape instead of being stretched. */
 [data-sanso-tpl] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; overflow: hidden; border-radius: var(--c3d-r, 2px); z-index: 1; transition: transform 0s linear .8s; }
-[data-sanso-tpl] > div { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-repeat: no-repeat; background-position: center; }
-[data-sanso-tpl] > [data-t="art"] { background-size: cover; background-color: #0b0c0f; }
-[data-sanso-tpl] > [data-t="frame"] { background-size: 100% 100%; }
+[data-sanso-tpl] > [data-t="fit"] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+/* letterboxed: the frame keeps its shape and the cover behind it is blacked out */
+[data-sanso-tpl]:is([data-sanso-fit="w"], [data-sanso-fit="h"]) { background: rgba(0,0,0,.72); }
+[data-sanso-tpl][data-sanso-fit="w"] > [data-t="fit"] { top: 50%; bottom: auto; height: auto; aspect-ratio: var(--c3d-tplar, .667); transform: translateY(-50%); }
+[data-sanso-tpl][data-sanso-fit="h"] > [data-t="fit"] { left: 50%; right: auto; width: auto; aspect-ratio: var(--c3d-tplar, .667); transform: translateX(-50%); }
+[data-sanso-tpl] [data-t="art"], [data-sanso-tpl] [data-t="frame"] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-repeat: no-repeat; background-position: center; }
+[data-sanso-tpl] [data-t="art"] { background-size: cover; background-color: #0b0c0f; }
+[data-sanso-tpl] [data-t="frame"] { background-size: 100% 100%; }
 ${rules}
 `;
 }
@@ -257,7 +302,10 @@ export interface Settings {
   safeMode: boolean;                     // everything off
   checkedOnce: boolean;                  // the first-run self-check has been run
   shine: boolean;                        // light sweep when a game pops out
+  shineColor: string;                    // colour of that sweep, "#rrggbb"
+  shineOpacity: number;                  // how strong the sweep is, 0..100
   otherScreens: boolean;                 // also Home recent games and the game page
+  homeBanner: boolean;                   // also the wide banner art (the game you played last on Home)
   sleeve: boolean;                       // rounded case with a clear plastic sleeve edge
   pickup: boolean;                       // quick lift when you open a game
   neighbors: boolean;                    // the games next to the one you are on lean away
@@ -279,7 +327,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
-  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, otherScreens: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
+  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
   customs: [], games: {}, collections: {},
 };
 
@@ -369,7 +417,10 @@ export function sanitize(x: any): Settings {
     safeMode: b(x.safeMode, false),
     checkedOnce: b(x.checkedOnce, false),
     shine: b(x.shine, DEFAULTS.shine),
+    shineColor: HEX_OK.test(String(x.shineColor)) ? String(x.shineColor).toLowerCase() : DEFAULTS.shineColor,
+    shineOpacity: Math.round(n(x.shineOpacity, 0, 100, DEFAULTS.shineOpacity)),
     otherScreens: b(x.otherScreens, DEFAULTS.otherScreens),
+    homeBanner: b(x.homeBanner, DEFAULTS.homeBanner),
     sleeve: b(x.sleeve, DEFAULTS.sleeve),
     pickup: b(x.pickup, DEFAULTS.pickup),
     neighbors: b(x.neighbors, DEFAULTS.neighbors),
@@ -529,9 +580,23 @@ export function buildCss(s: Settings): string {
     ? `linear-gradient(112deg, rgba(255,255,255,.36) 0%, rgba(255,255,255,.10) 15%, rgba(255,255,255,0) 32%, rgba(255,255,255,0) 60%, rgba(255,255,255,.12) 72%, rgba(255,255,255,0) 73.5%),
        linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,0) 22%),`
     : "";
-  const band = s.band
-    ? `linear-gradient(180deg, var(--c3d-band) 0, var(--c3d-band) 5.2%, rgba(0,0,0,.35) 5.2%, rgba(0,0,0,.35) calc(5.2% + 1px), transparent calc(5.2% + 1px)),`
-    : "";
+  // The case overlay, in percentages of the cover. A wide banner is far wider than tall, so the hinge ridge and the
+  // sleeve edge (horizontal percentages) have to shrink and the top band has to grow to read the same thickness.
+  const caseBg = (kx: number, bandPct: number, edgePct: number) => {
+    const x = (v: number) => `${(v * kx).toFixed(2)}%`;
+    const bandCss = s.band
+      ? `linear-gradient(180deg, var(--c3d-band) 0, var(--c3d-band) ${bandPct}%, rgba(0,0,0,.35) ${bandPct}%, rgba(0,0,0,.35) calc(${bandPct}% + 1px), transparent calc(${bandPct}% + 1px)),`
+      : "";
+    const sleeveCss = s.sleeve
+      ? `linear-gradient(90deg, transparent ${x(3.2)}, rgba(255,255,255,.34) ${x(3.2)}, rgba(255,255,255,.34) ${x(3.9)}, rgba(0,0,0,.30) ${x(3.9)}, rgba(0,0,0,.30) ${x(5)}, rgba(255,255,255,.06) ${x(5)}, transparent ${x(9)}),
+    linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0) ${edgePct}%, rgba(255,255,255,0) ${(100 - edgePct).toFixed(1)}%, rgba(0,0,0,.25)),`
+      : "";
+    return `var(--c3d-wear, linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0))),
+    ${gloss}
+    ${bandCss}
+    ${sleeveCss}
+    linear-gradient(90deg, rgba(0,0,0,.42) 0, rgba(255,255,255,.22) ${x(1.5)}, rgba(0,0,0,.16) ${x(3.2)}, rgba(0,0,0,0) ${x(7.5)})`;
+  };
   const idleShadow = s.shadow ? `box-shadow: 4px 6px 9px rgba(0,0,0,.45) !important;` : "";
   const popShadow = s.shadow
     ? `box-shadow: ${Math.round(d * 1.1)}px ${Math.round(d * 1.5)}px 28px rgba(0,0,0,.65), ${Math.round(d * 0.3)}px ${Math.round(d * 0.4)}px 8px rgba(0,0,0,.4) !important;`
@@ -554,7 +619,7 @@ export function buildCss(s: Settings): string {
     ? `
 [data-sanso-faces] > [data-f="shine"] {
   top: 0; right: 0; bottom: 0; left: 0; transform: translateZ(2px); border-radius: var(--c3d-r, 2px);
-  background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.6) 50%, transparent 62%) 160% 0 / 260% 100% no-repeat;
+  background: linear-gradient(105deg, transparent 38%, ${shineRgba(s)} 50%, transparent 62%) 160% 0 / 260% 100% no-repeat;
 }
 @keyframes sanso-shine { from { background-position: 160% 0; } to { background-position: -60% 0; } }`
     : `[data-sanso-faces] > [data-f="shine"] { display: none; }`;
@@ -633,14 +698,16 @@ img[data-sanso-case="img"] { border-radius: var(--c3d-r, 2px); ${imgIdle} }
 [data-sanso-case="box"]::after {
   content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; z-index: 1;
   border-radius: var(--c3d-r, 2px); transition: transform 0s linear ${T}s;
-  background:
-    var(--c3d-wear, linear-gradient(rgba(0,0,0,0), rgba(0,0,0,0))),
-    ${gloss}
-    ${band}
-    ${s.sleeve ? `linear-gradient(90deg, transparent 3.2%, rgba(255,255,255,.34) 3.2%, rgba(255,255,255,.34) 3.9%, rgba(0,0,0,.30) 3.9%, rgba(0,0,0,.30) 5%, rgba(255,255,255,.06) 5%, transparent 9%),
-    linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0) 1.6%, rgba(255,255,255,0) 98.4%, rgba(0,0,0,.25)),` : ""}
-    linear-gradient(90deg, rgba(0,0,0,.42) 0, rgba(255,255,255,.22) 1.5%, rgba(0,0,0,.16) 3.2%, rgba(0,0,0,0) 7.5%);
+  background: ${caseBg(1, 5.2, 1.6)};
   box-shadow: inset 0 0 0 1px var(--c3d-line), inset 0 0 0 var(--c3d-rim, 0px) rgba(255,255,255,.5), inset 0 0 0 3px rgba(0,0,0,.18)${s.sleeve ? ", inset 0 0 0 4px rgba(255,255,255,.10), inset 0 0 0 5px rgba(0,0,0,.16)" : ""};
+}
+
+/* banner art (the game you played last on Home): same case, proportions laid out for a wide cover */
+[data-sanso-case="box"][data-sanso-wide]::after { background: ${caseBg(0.4, 9, 2.8)}; }
+[data-sanso-case="box"][data-sanso-wide] > [data-sanso-faces] > [data-f="spine"] {
+  background:
+    linear-gradient(180deg, var(--c3d-band) 0, var(--c3d-band) 9%, rgba(0,0,0,.35) 9%, rgba(0,0,0,.35) calc(9% + 1px), transparent calc(9% + 1px)),
+    linear-gradient(90deg, var(--c3d-a), var(--c3d-b));
 }
 
 /* real 3D box: exists in the page but is not drawn until you hover or focus the game */
@@ -693,6 +760,8 @@ export interface Provider {
   playInfo: (key: string) => PlayInfo | null;
   /** the game's portrait cover art addresses, best first (optional) */
   artUrls?: (key: string) => string[];
+  /** true for a non-Steam shortcut (emulator, launcher): Steam's own cover addresses do not exist for it */
+  isShortcut?: (key: string) => boolean;
 }
 
 // Cover test with no layout reads: portrait artwork (about 2:3, tolerant of 3:4) that is big enough for a capsule.
@@ -701,6 +770,22 @@ export function isPortraitCover(img: HTMLImageElement): boolean {
   if (!w || !h || w < 100) return false;
   const r = h / w;
   return r >= 1.28 && r <= 1.75;
+}
+
+// Wide banner artwork: the game you played last on Home, and the header capsules Steam draws it from
+// (460x215 and 920x430 are 0.467, the Home tile 616x353 is 0.573).
+// A 16:9 screenshot is 0.5625 and cannot be told apart by shape alone, so the size cap does that instead:
+// Steam's capsules are at most about 1000 wide, screenshots and hero art are 1600 or more.
+export function isWideCover(img: HTMLImageElement): boolean {
+  const w = img.naturalWidth, h = img.naturalHeight;
+  if (!w || !h || w < 220 || w > 1400) return false;
+  const r = h / w;
+  return r >= 0.4 && r <= 0.6;
+}
+
+/** Is this picture one the plugin turns into a case? Banner art only when that option is on. */
+export function isCover(img: HTMLImageElement, s: Settings): boolean {
+  return isPortraitCover(img) || (s.homeBanner && isWideCover(img));
 }
 
 export type IdSource = "src" | "fiber" | "name" | "raw" | "none";
@@ -764,6 +849,7 @@ function ensureFaces(doc: Document, box: HTMLElement, title: string): void {
 function untag(el: HTMLElement): void {
   if (!el.hasAttribute("data-sanso-case")) return;
   el.removeAttribute("data-sanso-case");
+  el.removeAttribute("data-sanso-wide");
   el.removeAttribute("data-sanso-static");
   el.removeAttribute("data-sanso-app");
   clearVars(el);
@@ -788,9 +874,9 @@ function untag(el: HTMLElement): void {
 
 export function clearAll(doc: Document): void {
   doc.querySelectorAll("[data-sanso-faces],[data-sanso-tpl]").forEach((el) => el.remove());
-  doc.querySelectorAll("[data-sanso-case],[data-sanso-pop],[data-sanso-link],[data-sanso-focus],[data-sanso-cell],[data-sanso-pick],[data-sanso-stage],[data-sanso-persp],[data-sanso-static],[data-sanso-style],[data-sanso-app]").forEach((el) => {
+  doc.querySelectorAll("[data-sanso-case],[data-sanso-wide],[data-sanso-pop],[data-sanso-link],[data-sanso-focus],[data-sanso-cell],[data-sanso-pick],[data-sanso-stage],[data-sanso-persp],[data-sanso-static],[data-sanso-style],[data-sanso-app]").forEach((el) => {
     const h = el as HTMLElement;
-    ["data-sanso-case", "data-sanso-stage", "data-sanso-static", "data-sanso-app", "data-sanso-pop", "data-sanso-pstatic", "data-sanso-own", "data-sanso-link", "data-sanso-focus", "data-sanso-cell", "data-sanso-pick", "data-sanso-persp"].forEach((a) => h.removeAttribute(a));
+    ["data-sanso-case", "data-sanso-wide", "data-sanso-stage", "data-sanso-static", "data-sanso-app", "data-sanso-pop", "data-sanso-pstatic", "data-sanso-own", "data-sanso-link", "data-sanso-focus", "data-sanso-cell", "data-sanso-pick", "data-sanso-persp"].forEach((a) => h.removeAttribute(a));
     clearVars(h);
   });
   const st = doc.getElementById(STYLE_ID);
@@ -1104,8 +1190,8 @@ class DocWatch {
     for (const img of batch) {
       this.eng.stats.imagesChecked++;
       const old = this.tracked.get(img);
-      if (!s.enabled || !allowed || !img.isConnected || !isPortraitCover(img) || (!old && (isDecoy(img, view) || isTwinDecoy(img)))) {
-        if (!old && img.isConnected && isPortraitCover(img)) this.decoys.add(img);
+      if (!s.enabled || !allowed || !img.isConnected || !isCover(img, s) || (!old && (isDecoy(img, view) || isTwinDecoy(img)))) {
+        if (!old && img.isConnected && isCover(img, s)) this.decoys.add(img);
         if (old) { untag(old.target); this.tracked.delete(img); }
         continue;
       }
@@ -1225,6 +1311,10 @@ class DocWatch {
   paint(tr: Tracked): void {
     const s = this.eng.settings, prov = this.eng.prov;
     const lk = lookFor(s, prov, tr.appid);
+    // Banner art gets the same case with proportions for a wide cover (see buildCss). Checked on every paint, not
+    // just when the cover is first seen: Steam reuses the same <img> for another game as you scroll.
+    if (isPortraitCover(tr.img)) tr.target.removeAttribute("data-sanso-wide");
+    else tr.target.setAttribute("data-sanso-wide", "1");
     // thickness follows the cover's size, so it looks the same on a small and on a big cover
     if (tr.w && tr.w > 40) lk.depthPx = Math.max(4, Math.round(tr.w * 0.0075 * s.depth * lk.shape.depth));
     const sig = [lk.style, lk.pal.a, lk.pal.b, lk.pal.band, lk.depthPx, lk.shape.radius, lk.shape.rim, lk.wear].join("|");
@@ -1245,14 +1335,26 @@ class DocWatch {
   // a template look: a layer with the game's art in the window and the frame picture over it
   syncTemplate(tr: Tracked, style: string): void {
     let layer = tr.target.querySelector(":scope > [data-sanso-tpl]") as HTMLElement | null;
-    if (!(style.indexOf(TPL_PREFIX) === 0 && TEMPLATES[style])) { if (layer) layer.remove(); return; }
+    const tpl = TEMPLATES[style];
+    if (!(style.indexOf(TPL_PREFIX) === 0 && tpl)) { if (layer) layer.remove(); return; }
     if (!layer) {
       layer = this.doc.createElement("div");
       layer.setAttribute("data-sanso-tpl", "1");
-      ["art", "frame"].forEach((t) => { const c = this.doc.createElement("div"); c.setAttribute("data-t", t); layer!.appendChild(c); });
+      const fit = this.doc.createElement("div");
+      fit.setAttribute("data-t", "fit");
+      ["art", "frame"].forEach((t) => { const c = this.doc.createElement("div"); c.setAttribute("data-t", t); fit.appendChild(c); });
+      layer.appendChild(fit);
       tr.target.appendChild(layer);
     }
-    const art = layer.firstElementChild as HTMLElement | null;
+    const fit = layer.firstElementChild as HTMLElement | null;
+    // Does the frame fit the cover? Uses the picture's own size, so no layout is read here. Close enough and the
+    // frame is stretched as before; otherwise it keeps its shape and is centred, fitted to whichever side is tight.
+    const cw = tr.img.naturalWidth, chh = tr.img.naturalHeight;
+    const coverAr = cw > 0 && chh > 0 ? cw / chh : 2 / 3;
+    const mode = Math.abs(tpl.ar / coverAr - 1) <= 0.25 ? "" : tpl.ar > coverAr ? "w" : "h";
+    if (mode) { layer.setAttribute("data-sanso-fit", mode); layer.style.setProperty("--c3d-tplar", String(tpl.ar.toFixed(4))); }
+    else { layer.removeAttribute("data-sanso-fit"); layer.style.removeProperty("--c3d-tplar"); }
+    const art = fit ? (fit.firstElementChild as HTMLElement | null) : null;
     const src = tr.img.currentSrc || tr.img.src;
     if (art && src && art.getAttribute("data-src") !== src) { art.setAttribute("data-src", src); art.style.backgroundImage = `url(${JSON.stringify(src)})`; }
   }
@@ -1476,10 +1578,15 @@ export function runInsert(doc: Document, src: InsertSrc, target: "auto" | "handh
       el.appendChild(c);
       return { el, spin: null };
     }
-    const hole = "radial-gradient(circle, transparent 0 6.2%, #000 6.6%)";
+    // The rings are fractions of the disc's RADIUS: "closest-side" makes 100% the disc's edge. Without it CSS
+    // measures to the farthest corner (half the diagonal, ~1.41x the radius on a square), so every ring sat ~41%
+    // too far out and the rim highlight at 96-98% fell outside the disc and never drew at all.
+    // Real CD proportions on a 120 mm disc: 15 mm hole and a 26 mm clamping ring, so the hole ends at 12.5% of
+    // the radius, the clear hub at about 22%, and the printed art runs from there to the edge.
+    const hole = "radial-gradient(circle closest-side, transparent 0 12%, #000 12.5%)";
     const spin = box(doc, `inset:0;border-radius:50%;background:${art} center/cover no-repeat, ${pal.b};-webkit-mask:${hole};mask:${hole};`);
     // clear hub ring and the outer rim (they spin with the print)
-    spin.appendChild(box(doc, `inset:0;border-radius:50%;background:radial-gradient(circle, transparent 0 6.4%, rgba(230,236,245,.62) 6.8% 15.2%, rgba(255,255,255,.95) 15.5% 16.1%, rgba(0,0,0,.25) 16.4% 17%, transparent 17.4% 95.6%, rgba(255,255,255,.7) 96.2% 97.4%, rgba(0,0,0,.45) 98%);`));
+    spin.appendChild(box(doc, `inset:0;border-radius:50%;background:radial-gradient(circle closest-side, transparent 0 12.2%, rgba(230,236,245,.62) 12.6% 21%, rgba(255,255,255,.95) 21.3% 21.9%, rgba(0,0,0,.25) 22.2% 22.8%, transparent 23.2% 95.6%, rgba(255,255,255,.7) 96.2% 97.4%, rgba(0,0,0,.45) 98%);`));
     el.appendChild(spin);
     // light on the disc stays still while it spins (plain alpha: blend modes would flatten the 3D case)
     el.appendChild(box(doc, `inset:0;border-radius:50%;-webkit-mask:${hole};mask:${hole};background:conic-gradient(from 40deg, rgba(255,255,255,0) 0, rgba(255,255,255,.30) 6%, rgba(160,220,255,.14) 11%, rgba(255,255,255,0) 17%, rgba(255,255,255,0) 50%, rgba(255,255,255,.26) 56%, rgba(255,190,240,.12) 61%, rgba(255,255,255,0) 67%);`));
@@ -1838,6 +1945,9 @@ export class Engine {
 
   /** Play the insert animation for a game (key = unsigned app id) or, with null, for any visible cover. */
   private lastInsert = { key: "", t: 0 };
+  /** What the last insert animation found for its artwork. Saved so one report explains a blank disc:
+   *  which game was asked for, whether its cover was on screen, every address tried and what each one did. */
+  lastArt: { t: number; asked: string; found: string; onScreen: string[]; cands: string[]; results: string[]; chose: string } | null = null;
   /** Play the insert animation for a game (key = unsigned app id). With null: the game page you are on, or any visible cover. */
   /** Called when a sealed game's wrap was torn off (its own "Sealed" wear can then be removed). */
   onTear: ((key: string) => void) | null = null;
@@ -1913,9 +2023,16 @@ export class Engine {
     if (lookKey && this.prov.artUrls) { try { this.prov.artUrls(lookKey).forEach(add); } catch (e) { /* ignore */ } }
     // where Steam keeps a game's portrait art (custom art first): used when the calls above give nothing usable
     if (lookKey && /^\d+$/.test(lookKey)) {
-      ["png", "jpg", "webp"].forEach((x) => add(`/customimages/${lookKey}p.${x}`));
-      add(`/assets/${lookKey}/library_600x900.jpg`);
-      add(`/assets/${lookKey}/library_600x900_2x.jpg`);
+      // your own art, which is where a non-Steam game's cover lives
+      ["png", "jpg", "jpeg", "webp"].forEach((x) => add(`/customimages/${lookKey}p.${x}`));
+      // Steam's own cover art exists only for real Steam app ids. A non-Steam shortcut has none, so asking for
+      // it is just guaranteed misses that hold the search up while the case waits for its picture.
+      let shortcut = false;
+      try { shortcut = !!(this.prov.isShortcut && this.prov.isShortcut(lookKey)); } catch (e) { shortcut = false; }
+      if (!shortcut) {
+        add(`/assets/${lookKey}/library_600x900.jpg`);
+        add(`/assets/${lookKey}/library_600x900_2x.jpg`);
+      }
     }
     const d: Document = doc;
     // first launch of a sealed game: the wrap is torn off. "First" = never played, or the game itself is set to Sealed.
@@ -1925,14 +2042,28 @@ export class Engine {
       try { info = this.prov.playInfo(lookKey); } catch (e) { info = null; }
       tear = this.settings.gameWears[lookKey] === "sealed" || (!!info && info.minutes <= 0 && !info.last);
     }
+    // what the covers on screen think they are: a launch that asks for a key no cover carries is the usual
+    // reason the art is not found (Steam hands non-Steam launches over under a different id)
+    const seen: string[] = [];
+    this.watches.forEach((w) => { if (!w.doc.hidden) w.tracked.forEach((tr) => { if (tr.img.isConnected && seen.length < 12) seen.push(`${tr.appid || "no id"}(${tr.how})`); }); });
+    const diag: NonNullable<Engine["lastArt"]> = {
+      t: Date.now(), asked: key === null ? "(any visible cover)" : key, found: b ? `cover on screen, id ${b.key}` : "no cover on screen",
+      onScreen: seen, cands: cands.slice(), results: cands.map(() => "not tried"), chose: "(nothing yet)",
+    };
+    this.lastArt = diag;
     const go = (art: string): boolean => {
+      diag.chose = art || "(none: the case and disc stay plain colour)";
       try {
         const ok = runInsert(d, { rect, art, look }, this.settings.insertTarget, this.settings.insertSound, { eject, tear });
         if (ok && tear && lookKey && this.onTear) this.onTear(lookKey);
         return ok;
       } catch (e) { this.noteError(e); return false; }
     };
-    if (!cands.length || b) return go(cands[0] || "");
+    // The cover already on screen is the best art there is, but only when it really loaded: Steam loads covers
+    // lazily, so currentSrc can still be a placeholder (or empty), and using it blind painted a blank disc.
+    if (b && b.img.complete && b.img.naturalWidth > 10) { diag.results[0] = "used: already loaded on screen"; return go(cands[0]); }
+    if (b) diag.results[0] = "on screen but not loaded yet; trying it with the rest";
+    if (!cands.length) return go("");
     // load the art first, all candidates at once, and take the best one that loads (at most ~1.5 s), so the case and
     // the disc are never blank. Relative addresses are Steam's own (steamloopback.host), as in its own pages.
     const view = d.defaultView as any;
@@ -1948,8 +2079,14 @@ export class Engine {
     };
     cands.forEach((u, i) => {
       const im = new view.Image();
-      im.onload = () => { done[i] = true; good[i] = im.naturalWidth > 10 && im.naturalHeight > im.naturalWidth; decide(false); };
-      im.onerror = () => { done[i] = true; decide(false); };
+      im.onload = () => {
+        done[i] = true;
+        // portrait-ish: a hand-made cover can be nearly square, so do not insist on a full 2:3
+        good[i] = im.naturalWidth > 10 && im.naturalHeight >= im.naturalWidth * 1.1;
+        diag.results[i] = good[i] ? `loaded ${im.naturalWidth}x${im.naturalHeight}` : `loaded ${im.naturalWidth}x${im.naturalHeight} but not a portrait cover`;
+        decide(false);
+      };
+      im.onerror = () => { done[i] = true; diag.results[i] = "could not be loaded"; decide(false); };
       im.src = u;
     });
     setTimeout(() => decide(true), 1500);
@@ -2013,6 +2150,17 @@ export class Engine {
     const st = this.stats;
     lines.push(`Work so far: ${st.imagesChecked} images checked in ${st.batches} slices, ${st.ms.toFixed(1)} ms total, ${st.mutationCalls} page changes seen.`);
     lines.push(tagged > 0 ? `OK: ${tagged} covers are 3D right now.` : "No covers tagged. Open your Library, then check again.");
+    const a = this.lastArt;
+    if (!a) lines.push("No insert animation has played yet (press Play on a game, or use Preview the animation).");
+    else {
+      lines.push(`Last insert animation, ${Math.round((Date.now() - a.t) / 1000)}s ago - where the artwork came from:`);
+      lines.push(`  game asked for: ${a.asked}`);
+      lines.push(`  its cover: ${a.found}`);
+      if (a.onScreen.length) lines.push(`  covers on screen belong to: ${a.onScreen.join(", ")}`);
+      if (!a.cands.length) lines.push("  no art addresses to try at all");
+      a.cands.forEach((u, i) => lines.push(`  art ${i + 1}: ${a.results[i]} <- ${u.slice(0, 140)}`));
+      lines.push(`  used: ${a.chose.slice(0, 140)}`);
+    }
     return lines;
   }
 }

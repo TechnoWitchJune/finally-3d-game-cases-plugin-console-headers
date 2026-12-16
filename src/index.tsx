@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { FaCube } from "react-icons/fa";
 import {
   CheckLine, CustomColor, DEFAULTS, Engine, Provider, SHAPE_IDS, SHAPE_LABELS, Settings, ShapeId, STYLE_IDS, StyleId, WEAR_IDS,
-  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, loadSettings, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, styleLabel, templateIds,
+  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, hexToHsl, hslToHex, loadSettings, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel, templateIds,
 } from "./engine";
 import { LaunchGate } from "./launch";
 
@@ -149,6 +149,7 @@ const provider: Provider = {
       return { minutes: Number(o.minutes_playtime_forever) || 0, last: Number(o.rt_last_time_played) || 0 };
     } catch (e) { return null; }
   },
+  isShortcut: (key) => { const e = buildIndex().byKey.get(key); return !!e && e.shortcut; },
   // the same art sources Steam's own cover uses: your custom art first, then the cached and store covers
   artUrls: (key) => {
     const out: string[] = [];
@@ -160,7 +161,10 @@ const provider: Provider = {
       const add = (v: any) => { (Array.isArray(v) ? v : [v]).forEach((u: any) => { if (typeof u === "string" && u && out.indexOf(u) < 0) out.push(u); }); };
       try { add(st.GetCustomVerticalCapsuleURLs(o)); } catch (x) { /* ignore */ }
       try { add(st.GetCachedVerticalCapsuleURL(o)); } catch (x) { /* ignore */ }
-      try { if (!(o.BIsModOrShortcut && o.BIsModOrShortcut())) add(st.GetVerticalCapsuleURLForApp(o)); } catch (x) { /* ignore */ }
+      // Non-Steam shortcuts (Playnite, emulators, launchers) were skipped here, which left them with no art at
+      // all beyond the guesses below. Ask anyway and let the loader reject it if there is nothing there.
+      try { add(st.GetVerticalCapsuleURLForApp(o)); } catch (x) { /* ignore */ }
+      try { add(st.GetCustomImageURLs(o)); } catch (x) { /* ignore */ }
     } catch (x) { /* ignore */ }
     return out;
   },
@@ -174,7 +178,7 @@ function allGames(): GameInfo[] {
   return out;
 }
 
-const VERSION = "1.11.1";
+const VERSION = "1.12.0";
 const lifeStats = { api: false, events: 0, last: 0, actions: 0 };
 
 // ---------- optional background part (reports, fallback injection, safe-mode file) ----------
@@ -198,6 +202,8 @@ const cFbCall = callable<[string, string], any>("fallback_call");
 const cFbStop = callable<[], any>("fallback_stop");
 const cListTpl = callable<[], any>("list_templates");
 const cGetTpl = callable<[string], any>("get_template");
+const cFetchTpl = callable<[string, string], any>("fetch_template");
+const cDelTpl = callable<[string], any>("delete_template");
 
 // ---------- shared state ----------
 
@@ -331,6 +337,28 @@ async function loadTemplatesNow(): Promise<void> {
   } finally {
     tpl.loading = false; notify();
   }
+}
+
+/** Download one console frame from SteamGridDB, then reload the frame list. */
+async function fetchTemplateNow(url: string, name: string): Promise<string> {
+  const r = await be(() => cFetchTpl(url, name), 25000);
+  if (!r) return "The background part is not answering, so frames cannot be downloaded.";
+  if (!r.ok) return r.error || "Could not download that frame.";
+  await loadTemplatesNow();
+  return `Added "${r.name}".`;
+}
+
+/** Remove a frame, and forget any game or collection that was using it. */
+async function deleteTemplateNow(name: string): Promise<string> {
+  const r = await be(() => cDelTpl(name), 10000);
+  if (!r || !r.ok) return (r && r.error) || "Could not remove that frame.";
+  const key = "tpl:" + name;
+  const games = { ...current.games }, colls = { ...current.collections };
+  Object.keys(games).forEach((k) => { if (games[k] === key) delete games[k]; });
+  Object.keys(colls).forEach((k) => { if (colls[k] === key) delete colls[k]; });
+  commit({ ...current, games, collections: colls, color: current.color === key ? "black" : current.color });
+  await loadTemplatesNow();
+  return `Removed "${name}".`;
 }
 
 function startEngine() {
@@ -625,22 +653,35 @@ type Target = { kind: "game" | "coll" | "default" | "bulk"; id: string; name: st
 
 function Picker(props: { s: Settings; target: Target; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
   const { s, target } = props;
-  const all: StyleId[] = [...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id), ...templateIds()];
+  const colours: StyleId[] = [...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id)];
+  const frames: StyleId[] = templateIds();
   const cur = target.kind === "game" ? s.games[target.id] : target.kind === "coll" ? s.collections[target.id] : target.kind === "default" ? s.color : undefined;
   const curWear = target.kind === "coll" ? s.wears[target.id] : target.kind === "game" ? s.gameWears[target.id] : undefined;
+  const button = (id: StyleId) => (
+    <DialogButton key={id} className={cur === id ? "on" : ""} onClick={() => props.onPick(id)}>
+      <Swatch s={s} id={id} /><span className="nm">{styleLabel(s, id)}</span>
+    </DialogButton>
+  );
   return (
     <div>
       <h2>Look for: {target.name}</h2>
       <DialogButton style={{ marginBottom: 10 }} onClick={props.onBack}>Back</DialogButton>
+      {frames.length > 0 && (
+        <div>
+          <h2>System overlay</h2>
+          <div className="c3d-hint">
+            A printed console cover{target.kind === "coll" ? " for every game in this collection" : ""}: the game's own art
+            is placed inside the frame's window. Add more under Colours &rarr; Console overlays.
+          </div>
+          <div className="c3d-grid">{frames.map(button)}</div>
+        </div>
+      )}
+      {frames.length > 0 && <h2>Plain colours</h2>}
       <div className="c3d-grid">
         {target.kind !== "default" && (
           <DialogButton className={!cur ? "on" : ""} onClick={() => props.onPick(null)}>Automatic</DialogButton>
         )}
-        {all.map((id) => (
-          <DialogButton key={id} className={cur === id ? "on" : ""} onClick={() => props.onPick(id)}>
-            <Swatch s={s} id={id} /><span className="nm">{styleLabel(s, id)}</span>
-          </DialogButton>
-        ))}
+        {colours.map(button)}
       </div>
       {target.kind !== "default" && (
         <div>
@@ -697,6 +738,10 @@ function CasesPage() {
   const [target, setTarget] = useState<Target | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
+  const [tplUrl, setTplUrl] = useState("");
+  const [tplName, setTplName] = useState("");
+  const [tplBusy, setTplBusy] = useState("");
+  const [tplMsg, setTplMsg] = useState("");
   const games = tab === "games" ? allGames() : [];
   const colls = tab === "collections" ? collections().list : [];
   const needle = q.trim().toLowerCase();
@@ -824,14 +869,43 @@ function CasesPage() {
             ))}
             <DialogButton style={{ marginTop: 8 }} onClick={() => commit({ ...s, names: {} })}>Reset names</DialogButton>
           </div>
-          <h2>Templates</h2>
+          <h2>Console overlays</h2>
           <div className="c3d-hint">
-            Want a printed console frame instead of a plain colour? Put frame pictures (PNG, WebP or JPG, 2:3, such as the console templates in the SteamGridDB collection "Templates") into the folder below, then press Reload. Each one shows up in the look lists next to the colours; the game's own cover art is placed inside the frame's dark window.
-            <br />Folder: {tpl.folder || "~/homebrew/settings/3d-game-cases/templates"}
-            <br />{tpl.loading ? "Loading..." : tpl.error ? "Problem: " + tpl.error : `${tpl.loaded} loaded${tpl.found > tpl.loaded ? `, ${tpl.found - tpl.loaded} could not be read` : ""}`}
-            <br />If a frame's window is not found right, add a file next to it with the same name and .json, for example <code>{`{"window":[0.04,0.11,0.04,0.04]}`}</code> (left, top, right, bottom, as fractions of the frame).
+            A printed console cover (PS3, Xbox, Saturn...) instead of a plain colour: the game's own art goes inside the
+            frame's window. Pick one for a whole collection from the Collections tab, so every game in it matches its system.
+            <br /><br />To add one: open a grid on <b>steamgriddb.com</b>, right-click the picture itself and copy the
+            image address, then paste it here. Frames of any shape work; one that doesn't match a cover's shape keeps its
+            own shape and is centred instead of being stretched.
           </div>
-          <DialogButton onClick={() => { void loadTemplatesNow(); }}>Reload templates</DialogButton>
+          <TextField label="SteamGridDB image address" value={tplUrl} onChange={(e: any) => setTplUrl(e.target.value)} />
+          <TextField label="Name for it (e.g. PS3)" value={tplName} onChange={(e: any) => setTplName(e.target.value)} />
+          <div className="c3d-grid" style={{ gridTemplateColumns: "1fr 1fr", marginTop: 8 }}>
+            <DialogButton disabled={!tplUrl.trim() || !!tplBusy} onClick={async () => {
+              setTplBusy("Downloading...");
+              const msg = await fetchTemplateNow(tplUrl.trim(), tplName.trim() || "Overlay");
+              setTplBusy(""); setTplMsg(msg);
+              if (msg.indexOf("Added") === 0) { setTplUrl(""); setTplName(""); }
+            }}>{tplBusy || "Download this frame"}</DialogButton>
+            <DialogButton disabled={!!tplBusy} onClick={() => { setTplMsg(""); void loadTemplatesNow(); }}>Reload from folder</DialogButton>
+          </div>
+          {tplMsg && <div className="c3d-hint" style={{ marginTop: 8 }}>{tplMsg}</div>}
+          <div className="c3d-hint">
+            {tpl.loading ? "Loading..." : tpl.error ? "Problem: " + tpl.error : `${tpl.loaded} overlay(s) ready${tpl.found > tpl.loaded ? `, ${tpl.found - tpl.loaded} could not be read` : ""}`}
+            <br />You can also drop pictures straight into: {tpl.folder || "~/homebrew/settings/3d-game-cases/templates"}
+            <br />If a frame's window is not found right, put a file beside it with the same name and <code>.json</code>, for
+            example <code>{`{"window":[0.04,0.11,0.04,0.04]}`}</code> (left, top, right, bottom, as fractions of the frame).
+          </div>
+          {templateIds().map((id) => (
+            <DialogButton key={id} className="c3d-row" disabled={!!tplBusy} onClick={async () => {
+              setTplBusy("Removing...");
+              setTplMsg(await deleteTemplateNow(id.slice(4)));
+              setTplBusy("");
+            }}>
+              <Swatch s={s} id={id} />
+              <span className="nm">{styleLabel(s, id)}</span>
+              <span className="st">Remove</span>
+            </DialogButton>
+          ))}
           <h2>My colours</h2>
           <div className="c3d-hint">Make your own: pick a colour, how strong it is and how light or dark, and a case shape. Then choose it for a game, collection or as the default.</div>
           {s.customs.map((c) => <CustomEditor key={c.id} s={s} c={c} />)}
@@ -850,6 +924,19 @@ function Content() {
   const [info, setInfo] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
   const change = (patch: Partial<Settings>) => commit({ ...s, ...patch });
+  // The shine colour is stored as "#rrggbb" (so it can be typed in and shared), but the sliders work in
+  // hue / strength / brightness. Rounding to a hex and back is lossy, and the sliders re-read on every step,
+  // so the slider values live here: dragging the hue does not slowly wash out the strength.
+  const [shineHsl, setShineHsl] = useState(hexToHsl(current.shineColor));
+  useEffect(() => {
+    // the stored colour changed somewhere else (reset button, another window): follow it
+    if (hslToHex(shineHsl.h, shineHsl.s, shineHsl.l) !== s.shineColor) setShineHsl(hexToHsl(s.shineColor));
+  }, [s.shineColor]);
+  const setShine = (patch: Partial<{ h: number; s: number; l: number }>) => {
+    const c = { ...shineHsl, ...patch };
+    setShineHsl(c);
+    change({ shineColor: hslToHex(c.h, c.s, c.l) });
+  };
 
   const doCheck = async () => {
     setBusy("Checking...");
@@ -930,6 +1017,12 @@ function Content() {
           <ToggleField label="Also on Home and game pages" description="Off = library grids only"
             checked={s.otherScreens} onChange={(v: boolean) => change({ otherScreens: v })} />
         </PanelSectionRow>
+        {s.otherScreens && (
+          <PanelSectionRow>
+            <ToggleField label="Banner art too" description="The game you played last on Home uses wide banner art instead of a cover, so it stayed flat while everything around it was a case. This gives it one as well."
+              checked={s.homeBanner} onChange={(v: boolean) => change({ homeBanner: v })} />
+          </PanelSectionRow>
+        )}
       </PanelSection>
       <PanelSection title="Insert animation">
         <PanelSectionRow>
@@ -1015,6 +1108,37 @@ function Content() {
           <ToggleField label="Foil shine on hover" description="A light sweep across the case when a game pops out"
             checked={s.shine} onChange={(v: boolean) => change({ shine: v })} />
         </PanelSectionRow>
+        {s.shine && (<>
+          <PanelSectionRow>
+            <div className="c3d-hint" style={{ margin: "0 0 4px 0", display: "flex", alignItems: "center", gap: 10 }}>
+              <div style={{ flex: 1 }}>Colour of the sweep.</div>
+              <div style={{ width: 54, height: 22, borderRadius: 3, border: "1px solid rgba(255,255,255,.25)",
+                background: `linear-gradient(105deg, #15171c 30%, ${shineRgba(s)} 50%, #15171c 70%)` }} />
+              <code>{s.shineColor}</code>
+            </div>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField label="Shine colour (hue)" value={shineHsl.h} min={0} max={360} step={1} showValue
+              onChange={(v: number) => setShine(shineHsl.s === 0 ? { h: v, s: 80, l: Math.min(shineHsl.l, 72) } : { h: v })} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField label="Shine strength (0 = white)" value={shineHsl.s} min={0} max={100} step={1} showValue
+              onChange={(v: number) => setShine({ s: v })} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField label="Shine brightness" value={shineHsl.l} min={10} max={100} step={1} showValue
+              onChange={(v: number) => setShine({ l: v })} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <SliderField label="Shine opacity" value={s.shineOpacity} min={0} max={100} step={1} showValue
+              onChange={(v: number) => change({ shineOpacity: v })} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => change({ shineColor: DEFAULTS.shineColor, shineOpacity: DEFAULTS.shineOpacity })}>
+              Reset the shine to plain white
+            </ButtonItem>
+          </PanelSectionRow>
+        </>)}
         <PanelSectionRow>
           <ToggleField label="Plastic sleeve and rounded corners" description="Clear sleeve edge and the hinge ridge of a real keepcase"
             checked={s.sleeve} onChange={(v: boolean) => change({ sleeve: v })} />

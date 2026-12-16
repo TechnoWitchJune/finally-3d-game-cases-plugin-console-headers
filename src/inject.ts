@@ -9,7 +9,7 @@ interface PushedData {
 }
 
 let engine: Engine | null = null;
-let byKey = new Map<string, { n: string; m: number; l: number }>();
+let byKey = new Map<string, { n: string; m: number; l: number; sc: boolean }>();
 let byName = new Map<string, string | null>();
 let collOf = new Map<string, string[]>();
 let collNames = new Map<string, string>();
@@ -19,7 +19,7 @@ function setData(d: PushedData | null): void {
   byKey = new Map(); byName = new Map(); collOf = new Map(); collNames = new Map();
   if (!d) return;
   (d.apps || []).forEach((a) => {
-    byKey.set(a.k, { n: a.n, m: a.m || 0, l: a.l || 0 });
+    byKey.set(a.k, { n: a.n, m: a.m || 0, l: a.l || 0, sc: a.sc === 1 });
     const ln = a.n.toLowerCase();
     byName.set(ln, byName.has(ln) ? null : a.k);
   });
@@ -40,6 +40,23 @@ const prov: Provider = {
   },
   byName: (n) => byName.get(n.trim().toLowerCase()) || null,
   playInfo: (k): PlayInfo | null => { const a = byKey.get(k); return a ? { minutes: a.m, last: a.l } : null; },
+  isShortcut: (k) => { const a = byKey.get(k); return !!a && a.sc; },
+  // This runs inside Steam's own library page, so Steam's app store is usually right here. It is not guaranteed,
+  // so every call is guarded; with none of it available the engine still has your custom art to fall back on.
+  artUrls: (k) => {
+    const out: string[] = [];
+    try {
+      const st: any = (window as any).appStore;
+      if (!st || typeof st.GetAppOverviewByAppID !== "function") return out;
+      const o = st.GetAppOverviewByAppID(Number(k)) || st.GetAppOverviewByAppID(Number(k) | 0);
+      if (!o) return out;
+      const add = (v: any) => { (Array.isArray(v) ? v : [v]).forEach((u: any) => { if (typeof u === "string" && u && out.indexOf(u) < 0) out.push(u); }); };
+      try { add(st.GetCustomVerticalCapsuleURLs(o)); } catch (e) { /* ignore */ }
+      try { add(st.GetCachedVerticalCapsuleURL(o)); } catch (e) { /* ignore */ }
+      try { add(st.GetVerticalCapsuleURLForApp(o)); } catch (e) { /* ignore */ }
+    } catch (e) { /* ignore */ }
+    return out;
+  },
 };
 
 const api = {

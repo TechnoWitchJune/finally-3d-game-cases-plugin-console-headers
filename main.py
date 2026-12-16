@@ -109,6 +109,48 @@ def read_template(folder: str, name: str) -> Optional[Dict[str, Any]]:
     return {"name": name, "url": "data:%s;base64,%s" % (TEMPLATE_MIME[ext], base64.b64encode(raw).decode("ascii")), "win": win}
 
 
+def template_url_ok(url: str) -> bool:
+    """Only SteamGridDB's own addresses may be downloaded from."""
+    m = re.match(r"^https://([A-Za-z0-9.-]+)(/|$)", url or "")
+    if not m:
+        return False
+    host = m.group(1).lower()
+    return host == "steamgriddb.com" or host.endswith(".steamgriddb.com")
+
+
+def sniff_ext(raw: bytes) -> Optional[str]:
+    """The real picture type from the first bytes, so a renamed or wrong-typed file cannot slip through."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def save_downloaded_template(folder: str, name: str, raw: bytes) -> Dict[str, Any]:
+    """Write a downloaded frame into the templates folder, under a checked name and only if it is really a picture."""
+    if len(raw) > MAX_TEMPLATE_BYTES:
+        return {"ok": False, "error": "that picture is larger than 2 MB"}
+    ext = sniff_ext(raw)
+    if not ext:
+        return {"ok": False, "error": "that address did not give a PNG, JPG or WebP picture. Open the grid on "
+                                      "SteamGridDB, right-click the image itself and copy the image address."}
+    base = re.sub(r"[^A-Za-z0-9._ ()+-]", "", (name or "").strip()) or "template"
+    base = re.sub(r"\.(png|webp|jpe?g)$", "", base, flags=re.I)[:60].strip() or "template"
+    final = base + ext
+    if not TEMPLATE_NAME_RE.match(final):
+        return {"ok": False, "error": "that name cannot be used for a file"}
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, final)
+    tmp = path + ".part"
+    with open(tmp, "wb") as f:
+        f.write(raw)
+    os.replace(tmp, path)
+    return {"ok": True, "name": final, "path": path}
+
+
 def pick_library_targets(tabs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Which debugger tabs are the Steam library window(s)."""
     out = []
@@ -215,6 +257,14 @@ async def cdp_eval(ws_url: str, expression: str, timeout: float = 12.0) -> Any:
             pass
 
 
+def _fetch_bytes_blocking(url: str, limit: int) -> bytes:
+    import urllib.request  # known to exist in Decky's Python; imported lazily
+    # a generic client name: SteamGridDB's CDN refuses urllib's default, and nothing about the user is sent
+    req = urllib.request.Request(url, headers={"User-Agent": "finally-3d-game-cases/1.0", "Accept": "image/*"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.read(limit)
+
+
 def _fetch_tabs_blocking() -> List[Dict[str, Any]]:
     import urllib.request  # known to exist in Decky's Python; imported lazily
     with urllib.request.urlopen("http://%s:%d/json" % (CDP_HOST, CDP_PORT), timeout=3) as r:
@@ -273,6 +323,27 @@ class Plugin:
         except Exception as e:
             log.error("list_templates: %s" % e)
             return {"folder": self.template_dir, "names": []}
+
+    async def fetch_template(self, url: str, name: str) -> Dict[str, Any]:
+        """Download one console frame from SteamGridDB into the templates folder."""
+        try:
+            if not isinstance(url, str) or not template_url_ok(url):
+                return {"ok": False, "error": "only https://www.steamgriddb.com addresses can be downloaded"}
+            raw = await asyncio.to_thread(_fetch_bytes_blocking, url, MAX_TEMPLATE_BYTES + 1)
+            return await asyncio.to_thread(save_downloaded_template, self.template_dir, name, raw)
+        except Exception as e:
+            log.error("fetch_template: %s" % e)
+            return {"ok": False, "error": str(e)}
+
+    async def delete_template(self, name: str) -> Dict[str, Any]:
+        try:
+            if not isinstance(name, str) or name not in await asyncio.to_thread(list_template_files, self.template_dir):
+                return {"ok": False, "error": "no such frame"}
+            await asyncio.to_thread(os.remove, os.path.join(self.template_dir, name))
+            return {"ok": True}
+        except Exception as e:
+            log.error("delete_template: %s" % e)
+            return {"ok": False, "error": str(e)}
 
     async def get_template(self, name: str) -> Optional[Dict[str, Any]]:
         try:
