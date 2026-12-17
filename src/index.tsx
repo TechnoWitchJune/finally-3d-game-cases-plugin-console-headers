@@ -88,7 +88,7 @@ function appName(key: string): string {
 }
 
 interface CollInfo { id: string; name: string; apps: string[] }
-let collCache: { t: number; list: CollInfo[]; byApp: Map<string, string[]>; names: Map<string, string> } | null = null;
+let collCache: { t: number; list: CollInfo[]; byApp: Map<string, string[]>; names: Map<string, string>; sizes: Map<string, number> } | null = null;
 
 function collections(force?: boolean) {
   const now = Date.now();
@@ -111,14 +111,16 @@ function collections(force?: boolean) {
   } catch (e) { /* ignore */ }
   const byApp = new Map<string, string[]>();
   const names = new Map<string, string>();
+  const sizes = new Map<string, number>();
   for (const c of list) {
     names.set(c.id, c.name);
+    sizes.set(c.id, c.apps.length);
     for (const a of c.apps) {
       const arr = byApp.get(a);
       if (arr) arr.push(c.id); else byApp.set(a, [c.id]);
     }
   }
-  collCache = { t: now, list, byApp, names };
+  collCache = { t: now, list, byApp, names, sizes };
   return collCache;
 }
 
@@ -127,7 +129,7 @@ const provider: Provider = {
   appName,
   collectionsOf: (key) => collections().byApp.get(key) || [],
   collectionName: (id) => collections().names.get(id) || "",
-  collectionSize: (id) => { const c = collections().list.filter((x) => x.id === id)[0]; return c ? c.apps.length : 0; },
+  collectionSize: (id) => collections().sizes.get(id) || 0,
   resolveId: (cands) => {
     let ix = buildIndex();
     for (let pass = 0; pass < 2; pass++) {

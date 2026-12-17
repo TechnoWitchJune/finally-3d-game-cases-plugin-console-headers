@@ -322,14 +322,22 @@ function bakeFrame(img: HTMLImageElement, win: TemplateInfo["win"]): string | nu
     g.globalCompositeOperation = "destination-out";
     g.fillStyle = "#000";
     g.fillRect((win.l + e) * w, (win.t + e) * h, (1 - win.l - win.r - 2 * e) * w, (1 - win.t - win.b - 2 * e) * h);
-    const out = c.toDataURL("image/png");
+    // WebP keeps the cut-out window's transparency at a fraction of PNG's size, and these addresses go into a
+    // style sheet whole. Chromium falls back to PNG on its own if it ever cannot write WebP.
+    let out = "";
+    try { out = c.toDataURL("image/webp", 0.92); } catch (e) { out = ""; }
+    if (out.indexOf("data:image/webp") !== 0) out = c.toDataURL("image/png");
     return out && out.indexOf("data:image/") === 0 ? out : null;
   } catch (err) { return null; }
 }
 
+let tplVersion = 0;
+export function templatesVersion(): number { return tplVersion; }
+
 export function registerTemplates(list: TemplateInfo[]): void {
   Object.keys(TEMPLATES).forEach((k) => delete TEMPLATES[k]);
   list.forEach((t) => { TEMPLATES[t.id] = t; });
+  tplVersion++;
 }
 
 /** Loads template pictures (data addresses) and works out their windows. */
@@ -368,11 +376,11 @@ function tplCss(): string {
     const e = 0.004;
     const hole = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${pc(w.l + e)} ${pc(w.t + e)}, ${pc(w.l + e)} ${pc(1 - w.b - e)}, ${pc(1 - w.r - e)} ${pc(1 - w.b - e)}, ${pc(1 - w.r - e)} ${pc(w.t + e)}, ${pc(w.l + e)} ${pc(w.t + e)})`;
     const clip = t.baked ? "" : ` -webkit-clip-path: ${hole}; clip-path: ${hole};`;
-    // Only the window insets and (rarely) the clip live here. The frame picture itself is a data address of a few
-    // hundred kB; putting it in the sheet meant every restyle rewrote and reparsed all of it, which is what made
-    // scrolling stutter. It is set on the element once instead, in syncTemplate.
-    return `[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }${clip ? `
-[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="frame"] {${clip} }` : ""}`;
+    // The frame picture is named once here, not set on every cover: a frame is a few hundred kB of data address,
+    // and with forty covers on screen that was forty copies of it sitting in forty style attributes. These rules
+    // live in their own style sheet that is only rebuilt when the frames change, so a restyle does not touch them.
+    return `[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }
+[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="frame"] { background-image: url(${JSON.stringify(t.url)});${clip} }`;
   }).join("\n");
   return `
 /* template frames: the game's art in the window, the frame picture over it.
@@ -483,6 +491,7 @@ export const DEFAULTS: Settings = {
 
 const STORE_KEY = "sanso-3d-game-cases";
 const STYLE_ID = "sanso-3d-cases-style";
+const TPL_STYLE_ID = "sanso-3d-cases-frames";
 
 export function loadSettings(): Settings {
   try {
@@ -775,6 +784,9 @@ export function fiberCandidates(el: HTMLElement | null): string[] {
 
 // ---------- CSS ----------
 
+/** The frame rules, kept apart from the rest: they hold the pictures and only change when the frames do. */
+export function buildTplCss(): string { return tplCss(); }
+
 export function buildCss(s: Settings): string {
   const d = Math.round(s.depth);
   const T = s.speed === "calm" ? 0.8 : s.speed === "snappy" ? 0.28 : 0.5; // turn in / out time
@@ -955,7 +967,6 @@ ${neighbors}
 ${active(HAS, false)}
 }
 ${pick}
-${tplCss()}
 /* a game is running: nothing of ours animates */
 [data-sanso-sleep] [data-sanso-pop], [data-sanso-sleep] [data-sanso-pop] *, [data-sanso-sleep] [data-sanso-case]::after { animation-play-state: paused !important; }
 `;
@@ -1104,19 +1115,20 @@ export function clearAll(doc: Document): void {
     ["data-sanso-case", "data-sanso-wide", "data-sanso-stage", "data-sanso-static", "data-sanso-app", "data-sanso-pop", "data-sanso-pstatic", "data-sanso-own", "data-sanso-link", "data-sanso-focus", "data-sanso-cell", "data-sanso-pick", "data-sanso-persp"].forEach((a) => h.removeAttribute(a));
     clearVars(h);
   });
-  const st = doc.getElementById(STYLE_ID);
-  if (st) st.remove();
+  [STYLE_ID, TPL_STYLE_ID].forEach((id) => { const st = doc.getElementById(id); if (st) st.remove(); });
 }
 
-function ensureStyle(doc: Document, css: string): void {
-  let st = doc.getElementById(STYLE_ID) as HTMLStyleElement | null;
+function ensureStyleEl(doc: Document, id: string, css: string): void {
+  let st = doc.getElementById(id) as HTMLStyleElement | null;
   if (!st) {
     st = doc.createElement("style");
-    st.id = STYLE_ID;
+    st.id = id;
     (doc.head || doc.documentElement).appendChild(st);
   }
   if (st.textContent !== css) st.textContent = css;
 }
+
+function ensureStyle(doc: Document, css: string): void { ensureStyleEl(doc, STYLE_ID, css); }
 
 // Home recent games and the game page are "other screens"; they only get cases when that option is on.
 export function screenPath(doc: Document): string {
@@ -1132,7 +1144,7 @@ export function screenAllowed(doc: Document, s: Settings): boolean {
 // ---------- engine: event driven, incremental, time-sliced ----------
 
 interface Tracked {
-  img: HTMLImageElement; target: HTMLElement; mode: "box" | "img"; appid: string | null; how: IdSource; sig?: string; w?: number; pop?: HTMLElement;
+  img: HTMLImageElement; target: HTMLElement; mode: "box" | "img"; appid: string | null; how: IdSource; sig?: string; w?: number; pop?: HTMLElement; tpl?: HTMLElement | null;
 }
 
 // Steam draws extra copies of a cover: a blurred glow behind the focused game, reflections on Home.
@@ -1296,6 +1308,7 @@ class DocWatch {
   decoys = new Set<HTMLImageElement>();
   timer: any = null;
   lastOk: boolean | null = null;
+  tplVer = -1;
   onLoad: (e: Event) => void;
   onPick: (e: Event) => void;
   onVis: () => void;
@@ -1562,9 +1575,10 @@ class DocWatch {
   }
   // a template look: a layer with the game's art in the window and the frame picture over it
   syncTemplate(tr: Tracked, style: string): void {
-    let layer = tr.target.querySelector(":scope > [data-sanso-tpl]") as HTMLElement | null;
+    // the layer is remembered, so the common case (nothing to change) costs no searching of the page
+    let layer = tr.tpl !== undefined ? tr.tpl : (tr.target.querySelector(":scope > [data-sanso-tpl]") as HTMLElement | null);
     const tpl = TEMPLATES[style];
-    if (!(style.indexOf(TPL_PREFIX) === 0 && tpl)) { if (layer) layer.remove(); return; }
+    if (!(style.indexOf(TPL_PREFIX) === 0 && tpl)) { if (layer) layer.remove(); tr.tpl = null; return; }
     if (!layer) {
       layer = this.doc.createElement("div");
       layer.setAttribute("data-sanso-tpl", "1");
@@ -1574,6 +1588,7 @@ class DocWatch {
       layer.appendChild(fit);
       tr.target.appendChild(layer);
     }
+    tr.tpl = layer;
     const fit = layer.firstElementChild as HTMLElement | null;
     // Does the frame fit the cover? Uses the picture's own size, so no layout is read here. Close enough and the
     // frame is stretched as before; otherwise it keeps its shape and is centred, fitted to whichever side is tight.
@@ -1583,11 +1598,6 @@ class DocWatch {
     if (mode) { layer.setAttribute("data-sanso-fit", mode); layer.style.setProperty("--c3d-tplar", String(tpl.ar.toFixed(4))); }
     else { layer.removeAttribute("data-sanso-fit"); layer.style.removeProperty("--c3d-tplar"); }
     const art = fit ? (fit.firstElementChild as HTMLElement | null) : null;
-    const frame = fit ? (fit.lastElementChild as HTMLElement | null) : null;
-    if (frame && frame.getAttribute("data-src") !== style) {
-      frame.setAttribute("data-src", style);
-      frame.style.backgroundImage = `url(${JSON.stringify(tpl.url)})`;
-    }
     const src = tr.img.currentSrc || tr.img.src;
     if (art && src && art.getAttribute("data-src") !== src) { art.setAttribute("data-src", src); art.style.backgroundImage = `url(${JSON.stringify(src)})`; }
   }
@@ -1596,11 +1606,19 @@ class DocWatch {
     this.decoys.forEach((img) => { if (!img.isConnected) this.decoys.delete(img); });
   }
   // settings changed: restyle what is already tracked, no page scan
+  /** The frame rules hold the pictures, so they are only written when the frames themselves changed. */
+  syncTplStyle(): void {
+    const v = templatesVersion();
+    if (v === this.tplVer && this.doc.getElementById(TPL_STYLE_ID)) return;
+    this.tplVer = v;
+    ensureStyleEl(this.doc, TPL_STYLE_ID, buildTplCss());
+  }
   restyle(): void {
     this.obs.disconnect();
     try {
       this.prune();
       ensureStyle(this.doc, buildCss(this.eng.settings));
+      this.syncTplStyle();
       this.tracked.forEach((tr) => this.paint(tr));
       this.obs.takeRecords();
     } finally { this.observe(); }
@@ -2377,9 +2395,11 @@ export class Engine {
           w = new DocWatch(doc, this);
           this.watches.set(doc, w);
           ensureStyle(doc, buildCss(this.settings));
+          w.syncTplStyle();
           w.checkPath(true);
         } else {
           if (!doc.getElementById(STYLE_ID)) ensureStyle(doc, buildCss(this.settings)); // Steam rebuilt <head>
+          w.syncTplStyle();
           w.checkPath();
         }
       } catch (e) { this.noteError(e); }
