@@ -418,8 +418,6 @@ function tplCss(): string {
   const pc = (v: number) => `${(v * 100).toFixed(2)}%`;
   const rules = ids.map((id) => {
     const t = TEMPLATES[id], w = t.win, q = JSON.stringify(id);
-    // the art sits a hair outside the window, so no seam of the frame shows around it
-    const ax = (v: number) => Math.max(0, v - 0.008);
     // A frame whose window was cut out when it loaded needs no clipping. Falling back to a clip-path means one
     // polygon with the outer edge and the window joined by a zero-width slit, and that slit antialiases into a
     // visible bar across the cover, so it is only used when the cut-out could not be made.
@@ -429,31 +427,23 @@ function tplCss(): string {
     // The frame picture is named once here, not set on every cover: a frame is a few hundred kB of data address,
     // and with forty covers on screen that was forty copies of it sitting in forty style attributes. These rules
     // live in their own style sheet that is only rebuilt when the frames change, so a restyle does not touch them.
-    return `[data-sanso-tpl][data-sanso-style=${q}] > [data-t="fit"] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }
-[data-sanso-tpl][data-sanso-style=${q}] > [data-t="fit"] > [data-t="frame"] { background-image: url(${JSON.stringify(t.url)});${clip} }`;
+    return `[data-sanso-tpl][data-sanso-style=${q}] > [data-t="fit"] > [data-t="frame"] { background-image: url(${JSON.stringify(t.url)});${clip} }`;
   }).join("\n");
   return `
-/* template frames: the game's art in the window, the frame picture over it.
-   The frame and the art live in a "fit" box that carries the frame's own shape. The window cut-out above is in
-   percentages, so it only lines up with the frame while the two share a box: that is what the fit box is for.
-   A 2:3 console frame on a wide cover (Home's banner) is centred at its own shape instead of being stretched. */
+/* Console overlays: the frame picture drawn straight over Steam's own cover, with its window cut out so the
+   cover shows through. The cover is left exactly as it was; the frame only adds the printed border on top.
+   The frame sits in a "fit" box carrying its own shape, so a 2:3 console frame on a wide cover (Home's banner)
+   is centred at its own shape rather than stretched across it. */
 [data-sanso-tpl] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; overflow: hidden; border-radius: var(--c3d-r, 2px); z-index: 1; transition: transform 0s linear .8s; }
 /* a cover with no wrapper of its own (Home's banner): the layer is placed over the picture inside its parent */
 [data-sanso-tplhost] { position: relative !important; }
 [data-sanso-tpl][data-sanso-over] { top: auto; right: auto; bottom: auto; left: auto; }
 [data-sanso-tpl] > [data-t="fit"] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
-/* letterboxed: the frame keeps its shape and the cover behind it is blacked out */
-[data-sanso-tpl]:is([data-sanso-fit="w"], [data-sanso-fit="h"]) { background: rgba(0,0,0,.72); }
+/* A console with only one of its two frames: that frame keeps its own shape and is centred rather than stretched.
+   Nothing is painted over the cover around it, so the capsule art stays visible there. */
 [data-sanso-tpl][data-sanso-fit="w"] > [data-t="fit"] { top: 50%; bottom: auto; height: auto; aspect-ratio: var(--c3d-tplar, .667); transform: translateY(-50%); }
 [data-sanso-tpl][data-sanso-fit="h"] > [data-t="fit"] { left: 50%; right: auto; width: auto; aspect-ratio: var(--c3d-tplar, .667); transform: translateX(-50%); }
-[data-sanso-tpl] [data-t="art"], [data-sanso-tpl] [data-t="frame"] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-repeat: no-repeat; background-position: center; }
-[data-sanso-tpl] [data-t="art"] { background-size: cover; background-color: #0b0c0f; }
-[data-sanso-tpl] [data-t="frame"] { background-size: 100% 100%; }
-/* The overlay draws the game's art itself, inside the frame's window. Steam's own cover underneath has to go:
-   it is full-bleed while the art is inset, so anywhere the frame is see-through you saw the cover twice, the
-   inset one over the full-size one. */
-[data-sanso-framed] > img { opacity: 0 !important; }
-[data-sanso-framed][data-sanso-case="img"] { opacity: 0 !important; }
+[data-sanso-tpl] [data-t="frame"] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-repeat: no-repeat; background-position: center; background-size: 100% 100%; }
 ${rules}
 `;
 }
@@ -1717,7 +1707,9 @@ class DocWatch {
       layer.setAttribute("data-sanso-tpl", "1");
       const fit = this.doc.createElement("div");
       fit.setAttribute("data-t", "fit");
-      ["art", "frame"].forEach((t) => { const c = this.doc.createElement("div"); c.setAttribute("data-t", t); fit.appendChild(c); });
+      const frame = this.doc.createElement("div");
+      frame.setAttribute("data-t", "frame");
+      fit.appendChild(frame);
       layer.appendChild(fit);
       host.appendChild(layer);
     }
@@ -1744,7 +1736,6 @@ class DocWatch {
         layer.style.width = p[2] + "px"; layer.style.height = p[3] + "px";
       }
     }
-    const fit = layer.firstElementChild as HTMLElement | null;
     // Does the frame fit the cover? Uses the picture's own size, so no layout is read here. Close enough and the
     // frame is stretched as before; otherwise it keeps its shape and is centred, fitted to whichever side is tight.
     const cw = tr.img.naturalWidth, chh = tr.img.naturalHeight;
@@ -1752,9 +1743,6 @@ class DocWatch {
     const mode = Math.abs(tpl.ar / coverAr - 1) <= 0.25 ? "" : tpl.ar > coverAr ? "w" : "h";
     if (mode) { layer.setAttribute("data-sanso-fit", mode); layer.style.setProperty("--c3d-tplar", String(tpl.ar.toFixed(4))); }
     else { layer.removeAttribute("data-sanso-fit"); layer.style.removeProperty("--c3d-tplar"); }
-    const art = fit ? (fit.firstElementChild as HTMLElement | null) : null;
-    const src = tr.img.currentSrc || tr.img.src;
-    if (art && src && art.getAttribute("data-src") !== src) { art.setAttribute("data-src", src); art.style.backgroundImage = `url(${JSON.stringify(src)})`; }
   }
 
   prune(): void {
