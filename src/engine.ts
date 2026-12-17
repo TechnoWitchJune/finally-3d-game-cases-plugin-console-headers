@@ -1282,16 +1282,23 @@ function ensureStyle(doc: Document, css: string): void { ensureStyleEl(doc, STYL
 let routeSource: ((doc: Document) => string) | null = null;
 export function setRouteSource(fn: ((doc: Document) => string) | null): void { routeSource = fn; }
 
-export function screenPath(doc: Document): string {
+/** Where a window is, and whether that came from Steam's router. The difference matters: a route from the router
+ *  is the truth and a screen missing from it is really not the library, while an address the router could not be
+ *  asked for says almost nothing and must not be used to switch cases off. */
+export interface ScreenInfo { path: string; routed: boolean }
+
+export function screenInfo(doc: Document): ScreenInfo {
   if (routeSource) {
-    try { const r = routeSource(doc); if (r) return r; } catch (e) { /* fall back on the address below */ }
+    try { const r = routeSource(doc); if (r) return { path: r, routed: true }; } catch (e) { /* fall back below */ }
   }
   // no router to ask: the address itself, hash included, for a build that routes through it
   try {
     const l = doc.defaultView && doc.defaultView.location;
-    return l ? (l.pathname || "") + (l.hash || "") : "";
-  } catch (e) { return ""; }
+    return { path: l ? (l.pathname || "") + (l.hash || "") : "", routed: false };
+  } catch (e) { return { path: "", routed: false }; }
 }
+
+export function screenPath(doc: Document): string { return screenInfo(doc).path; }
 
 /** A collection named in the address: you have pressed into that one collection, so this is its own grid of
  *  games. Steam writes it as /library/collection/<id>; the dash is in case a client ever hangs the id off the
@@ -1311,11 +1318,22 @@ export function isCollectionsScreen(p: string): boolean {
 export function isHomeScreen(p: string): boolean { return /(^|\/)home(\/|$|\?)/i.test(p); }
 export function isGamePage(p: string): boolean { return /(^|\/)app\/-?\d/i.test(p); }
 
+/** One of the library's own screens. Everything another plugin adds is a route of its own outside the library
+ *  (this plugin's page is "/sanso-3d-cases"), as are the store, settings and friends. */
+export function isLibraryScreen(p: string): boolean {
+  return /(^|\/)library(\/|$|\?)/i.test(p) || isHomeScreen(p) || isGamePage(p) || isCollectionsScreen(p);
+}
+
 export function screenAllowed(doc: Document, s: Settings): boolean {
-  const p = screenPath(doc);
+  const { path: p, routed } = screenInfo(doc);
   // Checked before "other screens": the collections screen is a library grid, so that option would let it
   // through. Pressing into a collection names it in the address and keeps its cases either way.
   if (!s.collScreen && isCollectionsScreen(p)) return false;
+  // Steam's router answered and this is not a library screen: another plugin's page -- the artwork pickers that
+  // SteamGridDB and PlayHub add are full pages of cover art -- or the store, settings, friends. Covers there are
+  // not library covers and never get cases. Only a route from the router is trusted this far; a guessed address
+  // falls through to the rules below, which is what the plugin did everywhere before.
+  if (routed && !isLibraryScreen(p)) return false;
   if (s.otherScreens) return true;
   if (isHomeScreen(p) || isGamePage(p)) return false;
   return true; // unknown paths count as the library grid
@@ -2420,7 +2438,8 @@ export class Engine {
         let routed = "";
         if (asked) { try { routed = this.prov.screen!(d) || ""; } catch (e) { routed = ""; } }
         const p = screenPath(d);
-        const kind = isCollectionsScreen(p) ? "the collections screen" : isHomeScreen(p) ? "Home" : isGamePage(p) ? "a game's page" : "a library grid";
+        const kind = isCollectionsScreen(p) ? "the collections screen" : isHomeScreen(p) ? "Home" : isGamePage(p) ? "a game's page"
+          : routed && !isLibraryScreen(p) ? "not a library screen (another plugin's page, the store, settings...)" : "a library grid";
         const on = screenAllowed(d, s);
         if (!routed) L("warn", "Screen Steam says you are on", `${asked ? "Steam's router did not answer" : "no router to ask"}; going by the address "${p || "(none)"}", read as ${kind}. The options for which screens get cases need the router.`);
         else L("ok", "Screen Steam says you are on", `"${p}", read as ${kind}: cases are ${on ? "on" : "off"} here`);
@@ -2806,7 +2825,8 @@ export class Engine {
       // none can be told apart from one the settings are deliberately keeping clear
       const path = screenPath(doc);
       const why = screenAllowed(doc, this.settings) ? ""
-        : isCollectionsScreen(path) && !this.settings.collScreen ? " (collections screen, off)" : " (other screen, off)";
+        : isCollectionsScreen(path) && !this.settings.collScreen ? " (collections screen, off)"
+        : !isLibraryScreen(path) ? " (not a library screen, off)" : " (other screen, off)";
       lines.push(`  screen: ${path || "(unknown)"}${why}`);
       lines.push(`  game found by: picture address ${how.src}, Steam data ${how.fiber}, name ${how.name}; not in your game list ${how.raw}; no id ${how.none}`);
       unknown.forEach((x) => lines.push(`  unmatched ${x}`));
