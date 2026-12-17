@@ -413,8 +413,8 @@ function tplCss(): string {
     // The frame picture is named once here, not set on every cover: a frame is a few hundred kB of data address,
     // and with forty covers on screen that was forty copies of it sitting in forty style attributes. These rules
     // live in their own style sheet that is only rebuilt when the frames change, so a restyle does not touch them.
-    return `[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }
-[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="frame"] { background-image: url(${JSON.stringify(t.url)});${clip} }`;
+    return `[data-sanso-tpl][data-sanso-style=${q}] > [data-t="fit"] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }
+[data-sanso-tpl][data-sanso-style=${q}] > [data-t="fit"] > [data-t="frame"] { background-image: url(${JSON.stringify(t.url)});${clip} }`;
   }).join("\n");
   return `
 /* template frames: the game's art in the window, the frame picture over it.
@@ -422,6 +422,9 @@ function tplCss(): string {
    percentages, so it only lines up with the frame while the two share a box: that is what the fit box is for.
    A 2:3 console frame on a wide cover (Home's banner) is centred at its own shape instead of being stretched. */
 [data-sanso-tpl] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; overflow: hidden; border-radius: var(--c3d-r, 2px); z-index: 1; transition: transform 0s linear .8s; }
+/* a cover with no wrapper of its own (Home's banner): the layer is placed over the picture inside its parent */
+[data-sanso-tplhost] { position: relative !important; }
+[data-sanso-tpl][data-sanso-over] { top: auto; right: auto; bottom: auto; left: auto; }
 [data-sanso-tpl] > [data-t="fit"] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 /* letterboxed: the frame keeps its shape and the cover behind it is blacked out */
 [data-sanso-tpl]:is([data-sanso-fit="w"], [data-sanso-fit="h"]) { background: rgba(0,0,0,.72); }
@@ -430,6 +433,11 @@ function tplCss(): string {
 [data-sanso-tpl] [data-t="art"], [data-sanso-tpl] [data-t="frame"] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-repeat: no-repeat; background-position: center; }
 [data-sanso-tpl] [data-t="art"] { background-size: cover; background-color: #0b0c0f; }
 [data-sanso-tpl] [data-t="frame"] { background-size: 100% 100%; }
+/* The overlay draws the game's art itself, inside the frame's window. Steam's own cover underneath has to go:
+   it is full-bleed while the art is inset, so anywhere the frame is see-through you saw the cover twice, the
+   inset one over the full-size one. */
+[data-sanso-framed] > img { opacity: 0 !important; }
+[data-sanso-framed][data-sanso-case="img"] { opacity: 0 !important; }
 ${rules}
 `;
 }
@@ -1145,13 +1153,20 @@ function untag(el: HTMLElement): void {
   if (!el.hasAttribute("data-sanso-case")) return;
   el.removeAttribute("data-sanso-case");
   el.removeAttribute("data-sanso-wide");
+  el.removeAttribute("data-sanso-framed");
   el.removeAttribute("data-sanso-static");
   el.removeAttribute("data-sanso-app");
   clearVars(el);
   const faces = el.querySelector(":scope > [data-sanso-faces]");
   if (faces) faces.remove();
-  const tl = el.querySelector(":scope > [data-sanso-tpl]");
-  if (tl) tl.remove();
+  // the overlay layer sits inside the cover's wrapper, or in the picture's parent when it has no wrapper
+  [el, el.parentElement].forEach((h) => {
+    if (!h) return;
+    const tl = h.querySelector(":scope > [data-sanso-tpl]");
+    if (tl) tl.remove();
+    h.removeAttribute("data-sanso-framed");
+    h.removeAttribute("data-sanso-tplhost");
+  });
   let e: HTMLElement | null = el;
   for (let i = 0; e && i < 8; i++, e = e.parentElement) {
     if (e.hasAttribute("data-sanso-pop")) {
@@ -1169,9 +1184,9 @@ function untag(el: HTMLElement): void {
 
 export function clearAll(doc: Document): void {
   doc.querySelectorAll("[data-sanso-faces],[data-sanso-tpl]").forEach((el) => el.remove());
-  doc.querySelectorAll("[data-sanso-case],[data-sanso-wide],[data-sanso-pop],[data-sanso-link],[data-sanso-focus],[data-sanso-cell],[data-sanso-pick],[data-sanso-stage],[data-sanso-persp],[data-sanso-static],[data-sanso-style],[data-sanso-app]").forEach((el) => {
+  doc.querySelectorAll("[data-sanso-case],[data-sanso-wide],[data-sanso-framed],[data-sanso-tplhost],[data-sanso-pop],[data-sanso-link],[data-sanso-focus],[data-sanso-cell],[data-sanso-pick],[data-sanso-stage],[data-sanso-persp],[data-sanso-static],[data-sanso-style],[data-sanso-app]").forEach((el) => {
     const h = el as HTMLElement;
-    ["data-sanso-case", "data-sanso-wide", "data-sanso-stage", "data-sanso-static", "data-sanso-app", "data-sanso-pop", "data-sanso-pstatic", "data-sanso-own", "data-sanso-link", "data-sanso-focus", "data-sanso-cell", "data-sanso-pick", "data-sanso-persp"].forEach((a) => h.removeAttribute(a));
+    ["data-sanso-case", "data-sanso-wide", "data-sanso-framed", "data-sanso-tplhost", "data-sanso-stage", "data-sanso-static", "data-sanso-app", "data-sanso-pop", "data-sanso-pstatic", "data-sanso-own", "data-sanso-link", "data-sanso-focus", "data-sanso-cell", "data-sanso-pick", "data-sanso-persp"].forEach((a) => h.removeAttribute(a));
     clearVars(h);
   });
   [STYLE_ID, TPL_STYLE_ID].forEach((id) => { const st = doc.getElementById(id); if (st) st.remove(); });
@@ -1507,7 +1522,7 @@ class DocWatch {
         // the same <img> may have been reused for another game (virtual lists): re-read its id
         const r = resolveAppId(img, this.eng.prov);
         if (r.key !== old.appid) { old.appid = r.key; old.how = r.how; if (r.key) old.target.setAttribute("data-sanso-app", r.key); this.paint(old); }
-        else if (old.mode === "box" && old.target.hasAttribute("data-sanso-style")) this.syncTemplate(old, old.target.getAttribute("data-sanso-style") || "");
+        else if (old.target.hasAttribute("data-sanso-style")) this.syncTemplate(old, old.target.getAttribute("data-sanso-style") || "");
         continue;
       }
       // the extra copy of this cover in the same tile: never part of the case, and if it was tagged before the real
@@ -1639,14 +1654,24 @@ class DocWatch {
       const max = Math.asin(Math.min(1, (0.12 * 1100) / w)) * 180 / Math.PI;
       if (s.angle > max) tr.pop.style.setProperty("--c3d-ang", `${max.toFixed(1)}deg`); else tr.pop.style.removeProperty("--c3d-ang");
     }
-    if (tr.mode === "box") { ensureFaces(this.doc, tr.target, ""); this.syncTemplate(tr, lk.style); }
+    if (tr.mode === "box") ensureFaces(this.doc, tr.target, "");
+    this.syncTemplate(tr, lk.style);
   }
   // a template look: a layer with the game's art in the window and the frame picture over it
   syncTemplate(tr: Tracked, style: string): void {
-    // the layer is remembered, so the common case (nothing to change) costs no searching of the page
-    let layer = tr.tpl !== undefined ? tr.tpl : (tr.target.querySelector(":scope > [data-sanso-tpl]") as HTMLElement | null);
     const tpl = TEMPLATES[style];
-    if (!(style.indexOf(TPL_PREFIX) === 0 && tpl)) { if (layer) layer.remove(); tr.tpl = null; return; }
+    const want = style.indexOf(TPL_PREFIX) === 0 && !!tpl;
+    // A cover with its own wrapper holds the layer directly. One without (Steam's Home banner is often just an
+    // <img>) cannot: you cannot put anything inside an <img>, so the layer goes into the picture's parent and is
+    // placed over the picture itself. That is why overlays used to simply not appear on banner art.
+    const host: HTMLElement | null = tr.mode === "box" ? tr.target : tr.img.parentElement;
+    let layer = tr.tpl !== undefined ? tr.tpl : (host ? host.querySelector(":scope > [data-sanso-tpl]") as HTMLElement | null : null);
+    if (!want || !host) {
+      if (layer) layer.remove();
+      tr.tpl = null;
+      if (host) { host.removeAttribute("data-sanso-framed"); host.removeAttribute("data-sanso-tplhost"); }
+      return;
+    }
     if (!layer) {
       layer = this.doc.createElement("div");
       layer.setAttribute("data-sanso-tpl", "1");
@@ -1654,9 +1679,31 @@ class DocWatch {
       fit.setAttribute("data-t", "fit");
       ["art", "frame"].forEach((t) => { const c = this.doc.createElement("div"); c.setAttribute("data-t", t); fit.appendChild(c); });
       layer.appendChild(fit);
-      tr.target.appendChild(layer);
+      host.appendChild(layer);
     }
     tr.tpl = layer;
+    host.setAttribute("data-sanso-framed", "1");
+    // which frame this is: kept on the layer, so the rules match wherever the layer had to be put
+    if (layer.getAttribute("data-sanso-style") !== style) layer.setAttribute("data-sanso-style", style);
+    if (tr.mode === "box") {
+      if (layer.hasAttribute("data-sanso-over")) {
+        layer.removeAttribute("data-sanso-over");
+        ["left", "top", "width", "height"].forEach((k) => layer!.style.removeProperty(k));
+      }
+      host.removeAttribute("data-sanso-tplhost");
+    } else {
+      // place it over the picture; the box is remembered so this is not measured on every paint
+      layer.setAttribute("data-sanso-over", "1");
+      if (this.doc.defaultView && this.doc.defaultView.getComputedStyle(host).position === "static") host.setAttribute("data-sanso-tplhost", "1");
+      const r = tr.img.getBoundingClientRect(), hr = host.getBoundingClientRect();
+      const sig = [r.left - hr.left, r.top - hr.top, r.width, r.height].map((v) => Math.round(v)).join(",");
+      if (layer.getAttribute("data-box") !== sig) {
+        layer.setAttribute("data-box", sig);
+        const p = sig.split(",");
+        layer.style.left = p[0] + "px"; layer.style.top = p[1] + "px";
+        layer.style.width = p[2] + "px"; layer.style.height = p[3] + "px";
+      }
+    }
     const fit = layer.firstElementChild as HTMLElement | null;
     // Does the frame fit the cover? Uses the picture's own size, so no layout is read here. Close enough and the
     // frame is stretched as before; otherwise it keeps its shape and is centred, fitted to whichever side is tight.
@@ -1669,6 +1716,7 @@ class DocWatch {
     const src = tr.img.currentSrc || tr.img.src;
     if (art && src && art.getAttribute("data-src") !== src) { art.setAttribute("data-src", src); art.style.backgroundImage = `url(${JSON.stringify(src)})`; }
   }
+
   prune(): void {
     this.tracked.forEach((_tr, img) => { if (!img.isConnected) this.tracked.delete(img); });
     this.decoys.forEach((img) => { if (!img.isConnected) this.decoys.delete(img); });
@@ -2193,12 +2241,12 @@ export class Engine {
       const st = tr.target.getAttribute("data-sanso-style") || "";
       if (st.indexOf(TPL_PREFIX) !== 0) return;
       tplWant++;
-      if (tr.mode !== "box") tplCant++;
+      if (!tr.tpl || !tr.tpl.isConnected) tplCant++;
     }));
     if (tplWant > 0) {
       L(tplCant === 0 ? "ok" : "warn", "Console overlays drawn",
         tplCant === 0 ? `${tplWant} cover(s) show their overlay`
-          : `${tplWant - tplCant} of ${tplWant} show their overlay; ${tplCant} cannot (those covers have no wrapper element, so they fall back to the frame's plain colour)`);
+          : `${tplWant - tplCant} of ${tplWant} show their overlay; ${tplCant} have nowhere to put the frame`);
     }
     let focBox: HTMLElement | null = null;
     this.watches.forEach((w) => { if (!focBox) { try { focBox = w.doc.querySelector(".gpfocus [data-sanso-case='box'], :focus [data-sanso-case='box'], [data-sanso-case='box'].gpfocus, [data-sanso-pop]:focus [data-sanso-case='box']"); } catch (e) { focBox = null; } } });
