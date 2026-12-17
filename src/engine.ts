@@ -324,6 +324,7 @@ export interface Settings {
   autoGuess: boolean;  // guess the look from a collection's name (console names, PlayStation, Xbox...)
   names: Record<string, string>;         // your names for the four console-family looks
   shape: ShapeId | "auto";               // case shape (auto = by console look)
+  tplShapes: Record<string, ShapeId | "auto">; // case shape per console overlay, key = "tpl:<file>"
   wear: WearId;                          // default wear
   playWear: boolean;                     // wear follows how much you played the game
   wearSpeed: "slow" | "normal" | "fast"; // how quickly playtime wears a case
@@ -360,7 +361,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
-  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
+  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
   customs: [], games: {}, collections: {},
 };
 
@@ -403,6 +404,17 @@ function cleanNames(m: any): Record<string, string> {
   return out;
 }
 
+function cleanTplShapes(m: any): Record<string, ShapeId | "auto"> {
+  const out: Record<string, ShapeId | "auto"> = {};
+  if (m && typeof m === "object") {
+    for (const k of Object.keys(m)) {
+      if (k.indexOf(TPL_PREFIX) !== 0 || !TPL_NAME_OK.test(k.slice(TPL_PREFIX.length))) continue;
+      if (m[k] === "auto" || SHAPE_IDS.indexOf(m[k]) >= 0) out[k] = m[k];
+    }
+  }
+  return out;
+}
+
 function cleanWears(m: any): Record<string, WearId> {
   const out: Record<string, WearId> = {};
   if (m && typeof m === "object") for (const k of Object.keys(m)) if (WEAR_IDS.indexOf(m[k]) >= 0) out[k] = m[k];
@@ -439,6 +451,7 @@ export function sanitize(x: any): Settings {
     autoGuess: b(x.autoGuess, DEFAULTS.autoGuess),
     names: cleanNames(x.names),
     shape: SHAPE_IDS.indexOf(x.shape) >= 0 ? x.shape : "auto",
+    tplShapes: cleanTplShapes(x.tplShapes),
     wear: WEAR_IDS.indexOf(x.wear) >= 0 ? x.wear : DEFAULTS.wear,
     playWear: b(x.playWear, DEFAULTS.playWear),
     wearSpeed: x.wearSpeed === "slow" || x.wearSpeed === "fast" ? x.wearSpeed : "normal",
@@ -517,6 +530,14 @@ export function resolveStyle(
 
 export function shapeFor(s: Settings, styleId: string): ShapeId {
   if (s.shape !== "auto") return s.shape;
+  if (styleId.indexOf(TPL_PREFIX) === 0) {
+    const own = s.tplShapes[styleId];
+    if (own && own !== "auto") return own;
+    // nothing set: read the overlay's own name, so one called "Switch" or "PSP" is a cartridge and
+    // "PS1" is a jewel case, the same way a collection's name is read
+    const g = guessStyle(tplLabel(styleId), s);
+    return (g && STYLE_SHAPE[g]) || "keepcase";
+  }
   if (styleId.indexOf("custom:") === 0) {
     const c = s.customs.filter((x) => "custom:" + x.id === styleId)[0];
     return c && c.shape !== "auto" ? c.shape : "keepcase";

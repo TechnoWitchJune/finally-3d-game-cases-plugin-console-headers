@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { FaCube } from "react-icons/fa";
 import {
   CheckLine, CustomColor, DEFAULTS, Engine, Provider, SHAPE_IDS, SHAPE_LABELS, Settings, ShapeId, STYLE_IDS, StyleId, WEAR_IDS,
-  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, hexToHsl, hslToHex, loadSettings, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel, templateIds,
+  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, hexToHsl, hslToHex, loadSettings, shapeFor, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel, templateIds,
 } from "./engine";
 import { LaunchGate } from "./launch";
 
@@ -902,17 +902,43 @@ function CasesPage() {
             <br />If a frame's window is not found right, put a file beside it with the same name and <code>.json</code>, for
             example <code>{`{"window":[0.04,0.11,0.04,0.04]}`}</code> (left, top, right, bottom, as fractions of the frame).
           </div>
-          {templateIds().map((id) => (
-            <DialogButton key={id} className="c3d-row" disabled={!!tplBusy} onClick={async () => {
-              setTplBusy("Removing...");
-              setTplMsg(await deleteTemplateNow(id.slice(4)));
-              setTplBusy("");
-            }}>
-              <Swatch s={s} id={id} />
-              <span className="nm">{styleLabel(s, id)}</span>
-              <span className="st">Remove</span>
-            </DialogButton>
-          ))}
+          {templateIds().map((id) => {
+            const own = s.tplShapes[id] || "auto";
+            const real = shapeFor({ ...s, shape: "auto" }, id);
+            return (
+              <div key={id} className="c3d-card">
+                <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
+                  <Swatch s={s} id={id} />
+                  <span className="nm" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {styleLabel(s, id)}
+                  </span>
+                  <DialogButton style={{ width: 120, minWidth: 120 }} disabled={!!tplBusy}
+                    onClick={async () => { setTplBusy("Removing..."); setTplMsg(await deleteTemplateNow(id.slice(4))); setTplBusy(""); }}>
+                    Remove
+                  </DialogButton>
+                </div>
+                <div className="c3d-hint" style={{ margin: "0 0 6px 0" }}>
+                  Case shape, which also decides whether the launch animation puts a{" "}
+                  <b>{real === "cartridge" ? "game card" : "disc"}</b> into the slot.
+                  {own === "auto" ? ` Automatic, from the name "${styleLabel(s, id)}".` : ""}
+                </div>
+                <div className="c3d-seg">
+                  {(["auto", ...SHAPE_IDS] as (ShapeId | "auto")[]).map((sh) => (
+                    <DialogButton key={sh} className={own === sh ? "on" : ""}
+                      onClick={() => commit({ ...s, tplShapes: { ...s.tplShapes, [id]: sh } })}>
+                      {SHAPE_LABELS[sh]}
+                    </DialogButton>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          {s.shape !== "auto" && (
+            <div className="c3d-hint">
+              Note: <b>Case shape</b> in the main panel is set to {SHAPE_LABELS[s.shape]}, which overrides all of these.
+              Set it back to Auto for the shapes above to take effect.
+            </div>
+          )}
           <h2>My colours</h2>
           <div className="c3d-hint">Make your own: pick a colour, how strong it is and how light or dark, and a case shape. Then choose it for a game, collection or as the default.</div>
           {s.customs.map((c) => <CustomEditor key={c.id} s={s} c={c} />)}
