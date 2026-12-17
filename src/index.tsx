@@ -642,8 +642,14 @@ const CSS = `
 function Swatch(props: { s: Settings; id: StyleId }) {
   const p = paletteFor(props.s, props.id);
   const t = TEMPLATES[props.id];
-  if (t) return <div className="c3d-sw" style={{ background: `url(${JSON.stringify(t.url)}) center / cover no-repeat, ${p.b}`, border: "1px solid rgba(255,255,255,.25)" }} />;
-  return <div className="c3d-sw" style={{ background: `linear-gradient(90deg, ${p.a}, ${p.b})`, border: "1px solid rgba(255,255,255,.25)" }} />;
+  const border = "1px solid rgba(255,255,255,.25)";
+  if (t) {
+    // a wide frame is previewed wide: at the tall swatch's size it was unreadable, and read as a vertical cover
+    const wide = t.ar >= 1;
+    const size = wide ? { width: 34, height: 18 } : { width: 14, height: 26 };
+    return <div className="c3d-sw" style={{ ...size, background: `url(${JSON.stringify(t.url)}) center / contain no-repeat, ${p.b}`, border }} />;
+  }
+  return <div className="c3d-sw" style={{ background: `linear-gradient(90deg, ${p.a}, ${p.b})`, border }} />;
 }
 
 function useSettings(): Settings {
@@ -1033,6 +1039,22 @@ function CasesPage() {
                     <DialogButton key={sh} className={own === sh ? "on" : ""}
                       onClick={() => commit({ ...s, tplShapes: { ...s.tplShapes, [base]: sh } })}>
                       {SHAPE_LABELS[sh]}
+                    </DialogButton>
+                  ))}
+                </div>
+                <div className="c3d-hint" style={{ margin: "8px 0 6px 0" }}>
+                  Colour of the case itself: its spine, edges and back. The front is the frame.
+                  {!s.tplColors[base] ? " Automatic, read off the frame." : ""}
+                </div>
+                <div className="c3d-grid">
+                  <DialogButton className={!s.tplColors[base] ? "on" : ""}
+                    onClick={() => { const c = { ...s.tplColors }; delete c[base]; commit({ ...s, tplColors: c }); }}>
+                    From the frame
+                  </DialogButton>
+                  {([...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id)] as StyleId[]).map((cid) => (
+                    <DialogButton key={cid} className={s.tplColors[base] === cid ? "on" : ""}
+                      onClick={() => commit({ ...s, tplColors: { ...s.tplColors, [base]: cid } })}>
+                      <Swatch s={s} id={cid} /><span className="nm">{styleLabel(s, cid)}</span>
                     </DialogButton>
                   ))}
                 </div>

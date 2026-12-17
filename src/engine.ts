@@ -491,7 +491,8 @@ export interface Settings {
   autoGuess: boolean;  // guess the look from a collection's name (console names, PlayStation, Xbox...)
   names: Record<string, string>;         // your names for the four console-family looks
   shape: ShapeId | "auto";               // case shape (auto = by console look)
-  tplShapes: Record<string, ShapeId | "auto">; // case shape per console overlay, key = "tpl:<file>"
+  tplShapes: Record<string, ShapeId | "auto">; // case shape per console overlay, key = console name
+  tplColors: Record<string, StyleId>;    // case colour per console overlay ("" / missing = taken from the frame)
   cart: CartId;                          // which cartridge goes in when the shape is a cartridge
   tplCarts: Record<string, CartId | "auto">;   // that, per console overlay (key = console name)
   miniDisc: Record<string, boolean>;     // GameCube-sized (80mm) disc, per console overlay (key = console name)
@@ -535,7 +536,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
-  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
+  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, tplColors: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
   customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, defaultOverlay: "",
 };
 
@@ -672,6 +673,7 @@ export function sanitize(x: any): Settings {
     names: cleanNames(x.names),
     shape: SHAPE_IDS.indexOf(x.shape) >= 0 ? x.shape : "auto",
     tplShapes: cleanTplShapes(x.tplShapes),
+    tplColors: cleanTplMap<StyleId>(x.tplColors, (v) => validId(fixId(v), customs) && String(v).indexOf(TPL_PREFIX) !== 0),
     cart: CART_IDS.indexOf(x.cart) >= 0 ? x.cart : DEFAULTS.cart,
     tplCarts: cleanTplMap(x.tplCarts, (v) => v === "auto" || CART_IDS.indexOf(v) >= 0),
     miniDisc: cleanTplMap(x.miniDisc, (v) => typeof v === "boolean"),
@@ -1394,7 +1396,9 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?
   // with the sleeve, real keepcase corners: rounder plastic, the jewel case stays sharp
   const shape = s.sleeve ? { ...base, radius: SLEEVE_R[shapeId] } : base;
   const info = s.playWear && appid ? prov.playInfo(appid) : null;
-  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
+  // the case body's colour: what the console was given, otherwise the colour read off its frame
+  const palStyle = (console_ && s.tplColors[console_]) || style;
+  return { style, pal: paletteFor(s, palStyle), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
 }
 
 /** A collection called "GBA" used to get the default card: the look it resolves to is "grey", which says nothing
