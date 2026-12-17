@@ -972,7 +972,7 @@ ${ACT("", "[data-sanso-own]", st, desc)} { transform: ${XF("0px", "8px", ANG)}; 
 ${ACT("", "", st, desc)}, ${ACT(" *", "", st, desc)}${desc ? `, [data-sanso-focus]${FST}, [data-sanso-focus]${FST} *` : ""} { -webkit-box-reflect: initial !important; }
 ${ACTC('[data-sanso-case="box"]:not([data-sanso-pop])', st, desc)} { box-shadow: none !important; }
 ${ACT("", ":not(img)", st, desc)} { ${popShadow} }
-${s.float ? `${ACTC(":not([data-sanso-pop])", st, desc)} { animation: sanso-drift 6s ease-in-out ${(T + 0.05).toFixed(2)}s 2; }` : ""}
+${s.float ? `${ACTC(":not([data-sanso-pop]):not([data-sanso-shelled])", st, desc)} { animation: sanso-drift 6s ease-in-out ${(T + 0.05).toFixed(2)}s 2; }` : ""}
 ${ACTC('[data-sanso-case="box"] > img', st, desc)} { filter: brightness(1); }
 ${ACTC('[data-sanso-case="box"]', st, desc)}, ${ACT(" [data-sanso-link]", "", st, desc)} { opacity: 1 !important; }
 ${ACTC('[data-sanso-case="img"]', st, desc)} { ${imgPop} }
@@ -986,9 +986,20 @@ ${s.shine ? `${ACTC(' > [data-sanso-faces] > [data-f="shine"]', st, desc)} { ani
 /* Banner art and any other cover with no wrapper: the case layer over the picture turns with it, so it gets the
    whole box, the shine and the same drift as the picture beside it (they share the keyframes, so they stay together). */
 ${ACTX(SHH, "", st, desc)} { overflow: visible !important; transform-style: preserve-3d !important; filter: none !important; -webkit-filter: none !important; contain: none !important; }
-${ACTX(SH, "", st, desc)} { transform-style: preserve-3d !important; }
+/* The depths of the three layers over a bare picture, in the order a wrapped cover has them: the picture, then
+   the console frame over it, then the case paint. Inside a 3D context z-index no longer decides who is on top --
+   depth does -- and all three sat at the same depth, so the picture or the frame could come out over the paint,
+   differently from one cover to the next. The depth is set through "transform" because the drift animation owns
+   "translate" on these same elements and would otherwise wipe it. */
+${ACTX(SHH, ' > img[data-sanso-case="img"]', st, desc)} { transform: translateZ(.6px); }
+${ACTX(SHH, " > [data-sanso-tpl]", st, desc)} { transform: translateZ(.8px); transition: transform 0s linear 0s; }
+${ACTX(SH, "", st, desc)} { transform-style: preserve-3d !important; transform: translateZ(1px); }
 ${ACTX(SH, " > [data-sanso-faces]", st, desc)} { display: block; transition-delay: 0s; }
-${s.float ? `${ACTX(SH, "", st, desc)} { animation: sanso-drift 6s ease-in-out ${(T + 0.05).toFixed(2)}s 2; }` : ""}
+/* The drift moves the one element that holds all three layers, never the layers themselves. Drifting the picture
+   and the case paint but not the console frame between them slid the art out from behind the frame's window and
+   uncovered its border -- the frame has to travel with the picture it is printed over. A wrapped cover drifts its
+   case element for the same reason, which carries everything inside it. */
+${s.float ? `${ACTX(SHH, "", st, desc)} { animation: sanso-drift 6s ease-in-out ${(T + 0.05).toFixed(2)}s 2; }` : ""}
 ${s.shine ? `${ACTX(SH, ' > [data-sanso-faces] > [data-f="shine"]', st, desc)} { animation: sanso-shine 1.1s ease-out .15s 1 both; }` : ""}`;
   const PICK = (ang: number, z: number, dy: number) => `perspective(1600px) translate3d(0, ${dy}px, ${z}px) rotateY(${ang === A ? ANG : ang + "deg"})`;
   const pick = s.pickup ? `
@@ -1071,7 +1082,9 @@ img[data-sanso-case="img"][data-sanso-shelled] { box-shadow: ${s.shadow ? "4px 6
 /* real 3D box: exists in the page but is not drawn until you hover or focus the game */
 [data-sanso-faces] { display: none; transition-property: display; transition-duration: 0s; transition-delay: ${T}s; transition-behavior: allow-discrete; position: absolute; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; transform-style: preserve-3d; z-index: 3; }
 [data-sanso-faces] > div { position: absolute; box-sizing: border-box; }
-[data-sanso-faces] > [data-f="front"] { top: 0; right: 0; bottom: 0; left: 0; transform: translateZ(1px); border-radius: var(--c3d-r, 2px); }
+/* a hair above the case paint, which is at 1px: at the same depth the two were coplanar and which one came out on
+   top was the renderer's choice, so the paint could blink away behind this (invisible) face */
+[data-sanso-faces] > [data-f="front"] { top: 0; right: 0; bottom: 0; left: 0; transform: translateZ(1.2px); border-radius: var(--c3d-r, 2px); }
 [data-sanso-faces] > [data-f="spine"] {
   top: 0; bottom: 0; left: 0; width: var(--c3d-d, ${d}px); min-width: 12px; transform-origin: left center; transform: rotateY(90deg);
   background:

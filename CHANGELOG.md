@@ -29,6 +29,11 @@
 - **Cases stay out of other plugins' pages.** The change-artwork pages that the SteamGridDB and PlayHub plugins add are full pages of cover art on a route of their own, and an unknown route used to count as the library grid, so every piece of art you were picking from turned into a 3D case. Now that Steam's router can be asked, a screen that is not one of the library's own gets no cases at all -- those pages, the store, settings, friends, and this plugin's own page. An address the router could not be asked for is still treated as before, so this never switches cases off by guessing.
 - The self-check names the screen Steam says you are on, how it was read and whether cases are on there, so this is visible in one line instead of having to be guessed from the covers.
 
+### Fixed: the game art came out over the console frame
+- On banner art, the picture and the case paint drifted on hover while the console frame between them stayed still, so the art slid out from behind the frame's window and uncovered its border. The drift now moves the one element that holds all three, as a wrapped cover has always done, so the frame travels with the picture it is printed over.
+- The picture, the frame and the case paint also all sat at the same depth once a cover turned. Inside a 3D view depth decides what is on top, not `z-index`, so which of them came out in front was the renderer's choice and differed from cover to cover. They are now spaced out at fixed depths, in the order a wrapped cover has them: the game art, the frame over it, then the case's own gloss, band and sleeve.
+- The case paint and the (invisible) front face of the 3D box were coplanar too, which could make the paint blink away behind it. The face now sits a hair in front.
+
 ### Shine colour (new)
 - The foil shine's colour is yours now: type a hex code under *Effects → Foil shine on hover*, as in the CSS Loader theme's "Game Cover Shine Animation Color", with six presets to hand, a live preview, and brightness and opacity sliders. Default is the same plain white as before.
 
