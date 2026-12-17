@@ -82,6 +82,8 @@ export interface CartSpec {
   contacts: "bottom" | "slot" | "none"; // bare gold fingers, fingers recessed behind a lip, or none on show
   grip: "sides" | "bottom" | "none";    // moulded finger grooves, down both sides or across the bottom lip
   sound: "card" | "chunk";
+  /** the label is landscape, so the game's banner art fits it where a portrait cover would be cropped to a strip */
+  wideArt?: boolean;
 }
 
 const SQUARE = "polygon(0 0, 100% 0, 100% 100%, 0 100%)";
@@ -122,7 +124,7 @@ export const CARTS: Record<CartId, CartSpec> = {
   gba: {
     w: 0.54, ar: 0.62, clip: SQUARE, radius: 4,
     body: "linear-gradient(180deg,#8d9199,#565a62)", art: { l: 6, t: 7, r: 6, h: 64 },
-    contacts: "slot", grip: "bottom", sound: "card",
+    contacts: "slot", grip: "bottom", sound: "card", wideArt: true,
   },
 };
 
@@ -895,7 +897,11 @@ export function buildCss(s: Settings): string {
   const FST = ":is(:hover, :focus, :focus-within, .gpfocus, .gpfocuswithin)";
   const P = "[data-sanso-pop][data-sanso-pop][data-sanso-pop][data-sanso-pop][data-sanso-pop]";
   const ACT = (inner: string, extra: string, st: string, desc: boolean) => `${P}${extra}${st}${inner}` + (desc ? `, .gpfocus ${P}${extra}${inner}, [data-sanso-focus]${FST} ${P}${extra}${inner}` : "");
-  const ACTC = (inner: string, st: string, desc: boolean) => `[data-sanso-pop]${st} [data-sanso-case]${inner}, [data-sanso-case][data-sanso-pop]${st}${inner}` + (desc ? `, .gpfocus [data-sanso-case]${inner}, [data-sanso-focus]${FST} [data-sanso-case]${inner}` : "");
+  // the same, for anything that belongs to the case: the case element itself, or the layer that draws one over a
+  // picture with no wrapper of its own (see syncShell)
+  const ACTX = (sel: string, inner: string, st: string, desc: boolean) => `[data-sanso-pop]${st} ${sel}${inner}, ${sel}[data-sanso-pop]${st}${inner}` + (desc ? `, .gpfocus ${sel}${inner}, [data-sanso-focus]${FST} ${sel}${inner}` : "");
+  const ACTC = (inner: string, st: string, desc: boolean) => ACTX("[data-sanso-case]", inner, st, desc);
+  const SH = "[data-sanso-shell]", SHH = "[data-sanso-shellhost]";
   const ANG = `var(--c3d-ang, ${A}deg)`; // per-cover tilt (wide items get less, see paint)
   // the move itself; "transform-style" and the small depth offsets switch back to flat only after the case has turned back
   const TR = `transform ${T}s ${EASE}, rotate ${T}s ${EASE}, translate ${T}s ${EASE}, scale ${T}s ${EASE}, box-shadow ${T}s ${EASE}, transform-origin ${T}s ${EASE}`;
@@ -929,6 +935,9 @@ export function buildCss(s: Settings): string {
   const imgPop = s.shadow
     ? `box-shadow: calc(var(--c3d-d, ${d}px) * -1) 0 0 0 var(--c3d-b), ${Math.round(d * 1.1)}px ${Math.round(d * 1.5)}px 28px rgba(0,0,0,.65) !important;`
     : `box-shadow: calc(var(--c3d-d, ${d}px) * -1) 0 0 0 var(--c3d-b) !important;`;
+  // the same, for a picture whose case layer draws the side as a real 3D face: a flat slab beside it as well
+  // stood out from the turning case, so only the drop shadow is left here
+  const imgPopShelled = s.shadow ? `box-shadow: ${Math.round(d * 1.1)}px ${Math.round(d * 1.5)}px 28px rgba(0,0,0,.65) !important;` : "box-shadow: none !important;";
   const f = Math.min(1, Math.max(0.3, A / 32)); // keep the drift tiny and proportional
   const x = (v: number) => `${(v * f).toFixed(1)}px`;
   const floatKf = s.float
@@ -967,12 +976,20 @@ ${s.float ? `${ACTC(":not([data-sanso-pop])", st, desc)} { animation: sanso-drif
 ${ACTC('[data-sanso-case="box"] > img', st, desc)} { filter: brightness(1); }
 ${ACTC('[data-sanso-case="box"]', st, desc)}, ${ACT(" [data-sanso-link]", "", st, desc)} { opacity: 1 !important; }
 ${ACTC('[data-sanso-case="img"]', st, desc)} { ${imgPop} }
+${ACTC('[data-sanso-case="img"][data-sanso-shelled]', st, desc)} { ${imgPopShelled} }
 ${ACTC(" > [data-sanso-faces]", st, desc)} { display: block; transition-delay: 0s; }
 ${desc ? `/* Steam's outline sits on a bigger item that does not tilt (Home): hide it and draw one on the case instead */
 [data-sanso-focus]${FST} { outline-color: transparent !important; }
 [data-sanso-focus]${FST} [class*="FocusRing"] { opacity: 0 !important; }
 [data-sanso-focus]:is(:focus, :focus-within, .gpfocus, .gpfocuswithin) [data-sanso-case] > [data-sanso-faces] > [data-f="front"] { outline: 3px solid rgba(255,255,255,.9); outline-offset: 3px; border-radius: calc(var(--c3d-r, 2px) + 2px); }` : ""}
-${s.shine ? `${ACTC(' > [data-sanso-faces] > [data-f="shine"]', st, desc)} { animation: sanso-shine 1.1s ease-out .15s 1 both; }` : ""}`;
+${s.shine ? `${ACTC(' > [data-sanso-faces] > [data-f="shine"]', st, desc)} { animation: sanso-shine 1.1s ease-out .15s 1 both; }` : ""}
+/* Banner art and any other cover with no wrapper: the case layer over the picture turns with it, so it gets the
+   whole box, the shine and the same drift as the picture beside it (they share the keyframes, so they stay together). */
+${ACTX(SHH, "", st, desc)} { overflow: visible !important; transform-style: preserve-3d !important; filter: none !important; -webkit-filter: none !important; contain: none !important; }
+${ACTX(SH, "", st, desc)} { transform-style: preserve-3d !important; }
+${ACTX(SH, " > [data-sanso-faces]", st, desc)} { display: block; transition-delay: 0s; }
+${s.float ? `${ACTX(SH, "", st, desc)} { animation: sanso-drift 6s ease-in-out ${(T + 0.05).toFixed(2)}s 2; }` : ""}
+${s.shine ? `${ACTX(SH, ' > [data-sanso-faces] > [data-f="shine"]', st, desc)} { animation: sanso-shine 1.1s ease-out .15s 1 both; }` : ""}`;
   const PICK = (ang: number, z: number, dy: number) => `perspective(1600px) translate3d(0, ${dy}px, ${z}px) rotateY(${ang === A ? ANG : ang + "deg"})`;
   const pick = s.pickup ? `
 @keyframes sanso-pick { 0% { transform: ${PICK(A, 16, 8)}; } 45% { transform: ${PICK(Math.round(A * 0.35), 70, -4)}; } 100% { transform: ${PICK(A, 16, 8)}; } }
@@ -1017,6 +1034,8 @@ ${floatKf}
 [data-sanso-case="box"] img { border-radius: var(--c3d-r, 2px); }
 [data-sanso-case="box"][data-sanso-static] { position: relative !important; }
 img[data-sanso-case="img"] { border-radius: var(--c3d-r, 2px); ${imgIdle} }
+/* with the case layer over it the side is drawn properly, in 3D, so the picture's flat coloured edge comes off */
+img[data-sanso-case="img"][data-sanso-shelled] { box-shadow: ${s.shadow ? "4px 6px 9px rgba(0,0,0,.45)" : "none"} !important; }
 
 /* resting cover: one flat overlay, no extra elements */
 [data-sanso-case="box"]::after {
@@ -1026,8 +1045,23 @@ img[data-sanso-case="img"] { border-radius: var(--c3d-r, 2px); ${imgIdle} }
   box-shadow: inset 0 0 0 1px var(--c3d-line), inset 0 0 0 var(--c3d-rim, 0px) rgba(255,255,255,.5), inset 0 0 0 3px rgba(0,0,0,.18)${s.sleeve ? ", inset 0 0 0 4px rgba(255,255,255,.10), inset 0 0 0 5px rgba(0,0,0,.16)" : ""};
 }
 
+/* The same overlay for a picture that cannot hold one: drawn by a layer over it, in the picture's parent. This is
+   most of Home's banner art, which Steam draws as a bare <img>. It sits above the console frame, as ::after does. */
+[data-sanso-shellhost] { position: relative !important; }
+[data-sanso-shell] {
+  position: absolute; pointer-events: none; z-index: 2; border-radius: var(--c3d-r, 2px);
+  transition: transform 0s linear ${T}s;
+  background: ${caseBg(1, 5.2, 1.6)};
+  box-shadow: inset 0 0 0 1px var(--c3d-line), inset 0 0 0 var(--c3d-rim, 0px) rgba(255,255,255,.5), inset 0 0 0 3px rgba(0,0,0,.18)${s.sleeve ? ", inset 0 0 0 4px rgba(255,255,255,.10), inset 0 0 0 5px rgba(0,0,0,.16)" : ""};
+}
+
 /* banner art (the game you played last on Home): same case, proportions laid out for a wide cover */
-[data-sanso-case="box"][data-sanso-wide]::after { background: ${caseBg(0.4, 9, 2.8)}; }
+[data-sanso-case="box"][data-sanso-wide]::after, [data-sanso-shell][data-sanso-wide] { background: ${caseBg(0.4, 9, 2.8)}; }
+[data-sanso-shell][data-sanso-wide] > [data-sanso-faces] > [data-f="spine"] {
+  background:
+    linear-gradient(180deg, var(--c3d-band) 0, var(--c3d-band) 9%, rgba(0,0,0,.35) 9%, rgba(0,0,0,.35) calc(9% + 1px), transparent calc(9% + 1px)),
+    linear-gradient(90deg, var(--c3d-a), var(--c3d-b));
+}
 [data-sanso-case="box"][data-sanso-wide] > [data-sanso-faces] > [data-f="spine"] {
   background:
     linear-gradient(180deg, var(--c3d-band) 0, var(--c3d-band) 9%, rgba(0,0,0,.35) 9%, rgba(0,0,0,.35) calc(9% + 1px), transparent calc(9% + 1px)),
@@ -1184,17 +1218,21 @@ function untag(el: HTMLElement): void {
   el.removeAttribute("data-sanso-wide");
   el.removeAttribute("data-sanso-framed");
   el.removeAttribute("data-sanso-static");
+  el.removeAttribute("data-sanso-shelled");
   el.removeAttribute("data-sanso-app");
   clearVars(el);
   const faces = el.querySelector(":scope > [data-sanso-faces]");
   if (faces) faces.remove();
-  // the overlay layer sits inside the cover's wrapper, or in the picture's parent when it has no wrapper
+  // the overlay layers sit inside the cover's wrapper, or in the picture's parent when it has no wrapper
   [el, el.parentElement].forEach((h) => {
     if (!h) return;
     const tl = h.querySelector(":scope > [data-sanso-tpl]");
     if (tl) tl.remove();
+    const sh = h.querySelector(":scope > [data-sanso-shell]");
+    if (sh) sh.remove();
     h.removeAttribute("data-sanso-framed");
     h.removeAttribute("data-sanso-tplhost");
+    h.removeAttribute("data-sanso-shellhost");
   });
   let e: HTMLElement | null = el;
   for (let i = 0; e && i < 8; i++, e = e.parentElement) {
@@ -1212,10 +1250,10 @@ function untag(el: HTMLElement): void {
 }
 
 export function clearAll(doc: Document): void {
-  doc.querySelectorAll("[data-sanso-faces],[data-sanso-tpl]").forEach((el) => el.remove());
-  doc.querySelectorAll("[data-sanso-case],[data-sanso-wide],[data-sanso-framed],[data-sanso-tplhost],[data-sanso-pop],[data-sanso-link],[data-sanso-focus],[data-sanso-cell],[data-sanso-pick],[data-sanso-stage],[data-sanso-persp],[data-sanso-static],[data-sanso-style],[data-sanso-app]").forEach((el) => {
+  doc.querySelectorAll("[data-sanso-faces],[data-sanso-tpl],[data-sanso-shell]").forEach((el) => el.remove());
+  doc.querySelectorAll("[data-sanso-case],[data-sanso-wide],[data-sanso-shelled],[data-sanso-framed],[data-sanso-tplhost],[data-sanso-shellhost],[data-sanso-pop],[data-sanso-link],[data-sanso-focus],[data-sanso-cell],[data-sanso-pick],[data-sanso-stage],[data-sanso-persp],[data-sanso-static],[data-sanso-style],[data-sanso-app]").forEach((el) => {
     const h = el as HTMLElement;
-    ["data-sanso-case", "data-sanso-wide", "data-sanso-framed", "data-sanso-tplhost", "data-sanso-stage", "data-sanso-static", "data-sanso-app", "data-sanso-pop", "data-sanso-pstatic", "data-sanso-own", "data-sanso-link", "data-sanso-focus", "data-sanso-cell", "data-sanso-pick", "data-sanso-persp"].forEach((a) => h.removeAttribute(a));
+    ["data-sanso-case", "data-sanso-wide", "data-sanso-shelled", "data-sanso-framed", "data-sanso-tplhost", "data-sanso-shellhost", "data-sanso-stage", "data-sanso-static", "data-sanso-app", "data-sanso-pop", "data-sanso-pstatic", "data-sanso-own", "data-sanso-link", "data-sanso-focus", "data-sanso-cell", "data-sanso-pick", "data-sanso-persp"].forEach((a) => h.removeAttribute(a));
     clearVars(h);
   });
   [STYLE_ID, TPL_STYLE_ID].forEach((id) => { const st = doc.getElementById(id); if (st) st.remove(); });
@@ -1263,7 +1301,7 @@ export function screenAllowed(doc: Document, s: Settings): boolean {
 // ---------- engine: event driven, incremental, time-sliced ----------
 
 interface Tracked {
-  img: HTMLImageElement; target: HTMLElement; mode: "box" | "img"; appid: string | null; how: IdSource; sig?: string; w?: number; pop?: HTMLElement; tpl?: HTMLElement | null;
+  img: HTMLImageElement; target: HTMLElement; mode: "box" | "img"; appid: string | null; how: IdSource; sig?: string; w?: number; pop?: HTMLElement; tpl?: HTMLElement | null; shell?: HTMLElement | null;
 }
 
 // Steam draws extra copies of a cover: a blurred glow behind the focused game, reflections on Home.
@@ -1719,8 +1757,54 @@ class DocWatch {
       if (s.angle > max) tr.pop.style.setProperty("--c3d-ang", `${max.toFixed(1)}deg`); else tr.pop.style.removeProperty("--c3d-ang");
     }
     if (tr.mode === "box") ensureFaces(this.doc, tr.target, "");
+    else this.syncShell(tr, wide, lk);
     this.syncTemplate(tr, lk.style);
   }
+  /** The case for a cover with no wrapper of its own, which on Home is most banner art. Nothing can be put inside
+   *  an <img> -- no child, and no ::after either, so a bare picture could only ever be given a coloured edge and a
+   *  shadow. The case is drawn instead by a layer placed over the picture in the picture's parent, the same trick
+   *  the console frames use, which gives banner art the overlay (gloss, band, sleeve, wear) and the 3D box. */
+  syncShell(tr: Tracked, wide: boolean, lk: Look): void {
+    const host = tr.img.parentElement;
+    // Only when the picture and the layer tilt together: if the picture itself is the item that moves, a layer
+    // beside it would stay flat behind the turning cover, which looks worse than no case at all.
+    const want = !!host && !!tr.pop && tr.pop !== tr.img && tr.pop.contains(host) && host !== this.doc.body;
+    let shell = tr.shell !== undefined ? tr.shell : (host ? host.querySelector(":scope > [data-sanso-shell]") as HTMLElement | null : null);
+    if (!want) {
+      if (shell) shell.remove();
+      tr.shell = null;
+      tr.img.removeAttribute("data-sanso-shelled");
+      if (host) host.removeAttribute("data-sanso-shellhost");
+      return;
+    }
+    const h = host as HTMLElement;
+    if (!shell) {
+      shell = this.doc.createElement("div");
+      shell.setAttribute("data-sanso-shell", "1");
+      h.appendChild(shell);
+    }
+    tr.shell = shell;
+    // the layer draws the case, so the picture stops drawing a flat coloured side of its own
+    tr.img.setAttribute("data-sanso-shelled", "1");
+    if (this.doc.defaultView && this.doc.defaultView.getComputedStyle(h).position === "static") h.setAttribute("data-sanso-shellhost", "1");
+    // the case vars live on the picture, and a sibling does not inherit them: the layer carries its own copy
+    if (shell.getAttribute("data-sig") !== tr.sig) {
+      shell.setAttribute("data-sig", tr.sig || "");
+      setVars(shell, lk.pal, lk.style, lk.depthPx, lk.shape.radius, lk.shape.rim, lk.wear);
+    }
+    if (wide) shell.setAttribute("data-sanso-wide", "1"); else shell.removeAttribute("data-sanso-wide");
+    // over the picture, in the parent's own coordinates; the box is remembered so it is not measured every paint
+    const r = tr.img.getBoundingClientRect(), hr = h.getBoundingClientRect();
+    const sig = [r.left - hr.left, r.top - hr.top, r.width, r.height].map((v) => Math.round(v)).join(",");
+    if (shell.getAttribute("data-box") !== sig) {
+      shell.setAttribute("data-box", sig);
+      const p = sig.split(",");
+      shell.style.left = p[0] + "px"; shell.style.top = p[1] + "px";
+      shell.style.width = p[2] + "px"; shell.style.height = p[3] + "px";
+    }
+    ensureFaces(this.doc, shell, "");
+  }
+
   // a template look: a layer with the game's art in the window and the frame picture over it
   syncTemplate(tr: Tracked, style: string): void {
     const tpl = TEMPLATES[style];
@@ -1819,7 +1903,11 @@ class DocWatch {
 // One temporary layer above the page, removed again when the animation ends; nothing stays behind.
 // The case and the disc (or game card) are printed with the game's own cover art.
 
-export interface InsertSrc { rect: { left: number; top: number; width: number; height: number } | null; art: string; look: Look }
+export interface InsertSrc {
+  rect: { left: number; top: number; width: number; height: number } | null; art: string; look: Look;
+  /** the game's banner art, for a cartridge whose label is landscape (see CartSpec.wideArt); "" = use the cover */
+  labelArt?: string;
+}
 /** eject: the same scene played backwards (the disc comes out of the slot and back into the case, which closes).
  *  tear: a sealed game's first launch, the shrink-wrap is ripped off before the case opens. */
 export interface InsertOpts { eject?: boolean; tear?: boolean }
@@ -2014,8 +2102,10 @@ export function runInsert(doc: Document, src: InsertSrc, target: "auto" | "handh
     if (card) {
       const a = cart.art;
       const c = box(doc, `inset:0;border-radius:${cart.radius}px;clip-path:${cart.clip};-webkit-clip-path:${cart.clip};background:${cart.body};box-shadow:inset 0 0 0 2px rgba(255,255,255,.18);`);
-      // the label, printed with the game's art
-      c.appendChild(box(doc, `left:${a.l}%;top:${a.t}%;right:${a.r}%;height:${a.h}%;border-radius:${Math.max(2, cart.radius - 3)}px;background:${art} center/cover no-repeat;box-shadow:0 0 0 2px rgba(255,255,255,.85);`));
+      // The label, printed with the game's art. A landscape label (a GBA cartridge) takes the game's banner art
+      // where there is one: a portrait cover cropped to a wide strip is mostly the middle of the cover.
+      const label = cart.wideArt && src.labelArt ? `url(${JSON.stringify(src.labelArt)})` : art;
+      c.appendChild(box(doc, `left:${a.l}%;top:${a.t}%;right:${a.r}%;height:${a.h}%;border-radius:${Math.max(2, cart.radius - 3)}px;background:${label} center/cover no-repeat;box-shadow:0 0 0 2px rgba(255,255,255,.85);`));
       // moulded finger grooves down both sides of a console cartridge
       if (cart.grip === "sides") {
         c.appendChild(box(doc, `left:0;top:${a.t + a.h + 6}%;width:7%;bottom:6%;background:repeating-linear-gradient(180deg, rgba(0,0,0,.26) 0 2px, rgba(255,255,255,.12) 2px 4px);`));
@@ -2302,9 +2392,18 @@ export class Engine {
       L(ratio >= 0.9 ? "ok" : ratio >= 0.5 ? "warn" : "fail", "Games matched to covers", `${t.matched} of ${t.covers} matched (${t.unmatched} not)`);
     }
     // is the look really applied?
-    let first: Tracked | null = null, firstBox: Tracked | null = null;
-    this.watches.forEach((w) => w.tracked.forEach((tr) => { if (!first) first = tr; if (!firstBox && tr.mode === "box") firstBox = tr; }));
-    if (this.watches.size > 0 && firstBox === null && t.covers > 0) L("warn", "Full 3D boxes", "covers are in simple mode (no wrapper element); the spine and top are not drawn");
+    let first: Tracked | null = null, firstBox: Tracked | null = null, shells = 0, plain = 0;
+    this.watches.forEach((w) => w.tracked.forEach((tr) => {
+      if (!first) first = tr;
+      if (!firstBox && tr.mode === "box") firstBox = tr;
+      if (tr.mode === "img") { if (tr.shell) shells++; else plain++; }
+    }));
+    // A cover with no wrapper of its own is given a case layer over the picture instead (banner art on Home is
+    // usually one of these), which draws the overlay and the box just the same. Only a picture that is itself the
+    // item Steam moves cannot have one: a layer beside it would not turn with it.
+    if (shells > 0) L("ok", "Case layer over bare pictures", `${shells} cover${shells === 1 ? "" : "s"} with no wrapper of their own get the full case from a layer`);
+    if (this.watches.size > 0 && firstBox === null && shells === 0 && t.covers > 0) L("warn", "Full 3D boxes", "covers are in simple mode (no wrapper element, and the picture itself is the item that moves); the spine and top are not drawn");
+    else if (plain > 0 && shells > 0) L("warn", "Full 3D boxes", `${plain} cover${plain === 1 ? "" : "s"} are in simple mode: the picture itself is the item that moves, so no case layer can turn with it`);
     // an overlay needs a layer over the cover, and a cover in simple mode has nowhere to put one: it silently
     // falls back to the frame's plain colour, which looks like the overlay "not matching" on some games only
     let tplWant = 0, tplCant = 0;
@@ -2417,7 +2516,7 @@ export class Engine {
   private lastInsert = { key: "", t: 0 };
   /** What the last insert animation found for its artwork. Saved so one report explains a blank disc:
    *  which game was asked for, whether its cover was on screen, every address tried and what each one did. */
-  lastArt: { t: number; asked: string; found: string; pick: string; onScreen: string[]; cands: string[]; results: string[]; chose: string } | null = null;
+  lastArt: { t: number; asked: string; found: string; pick: string; onScreen: string[]; cands: string[]; results: string[]; chose: string; wides: string[]; wideResults: string[]; label: string } | null = null;
   /** Play the insert animation for a game (key = unsigned app id). With null: the game page you are on, or any visible cover. */
   /** Called when a sealed game's wrap was torn off (its own "Sealed" wear can then be removed). */
   onTear: ((key: string) => void) | null = null;
@@ -2491,17 +2590,30 @@ export class Engine {
     const add = (u: string) => { if (u && cands.indexOf(u) < 0) cands.push(u); };
     if (b) add(b.img.currentSrc || b.img.src);
     if (lookKey && this.prov.artUrls) { try { this.prov.artUrls(lookKey).forEach(add); } catch (e) { /* ignore */ } }
+    // Steam's own art exists only for real Steam app ids. A non-Steam shortcut has none, so asking for it is just
+    // guaranteed misses that hold the search up while the case waits for its picture.
+    let shortcut = false;
+    if (lookKey) { try { shortcut = !!(this.prov.isShortcut && this.prov.isShortcut(lookKey)); } catch (e) { shortcut = false; } }
     // where Steam keeps a game's portrait art (custom art first): used when the calls above give nothing usable
     if (lookKey && /^\d+$/.test(lookKey)) {
       // your own art, which is where a non-Steam game's cover lives
       ["png", "jpg", "jpeg", "webp"].forEach((x) => add(`/customimages/${lookKey}p.${x}`));
-      // Steam's own cover art exists only for real Steam app ids. A non-Steam shortcut has none, so asking for
-      // it is just guaranteed misses that hold the search up while the case waits for its picture.
-      let shortcut = false;
-      try { shortcut = !!(this.prov.isShortcut && this.prov.isShortcut(lookKey)); } catch (e) { shortcut = false; }
       if (!shortcut) {
         add(`/assets/${lookKey}/library_600x900.jpg`);
         add(`/assets/${lookKey}/library_600x900_2x.jpg`);
+      }
+    }
+    // A cartridge with a landscape label (a GBA one) is printed with the game's banner art instead: a portrait
+    // cover cropped into that strip shows only the middle of the cover. The case itself keeps the cover.
+    const wantWide = look.shapeId === "cartridge" && !!(CARTS[look.cart] || CARTS.switch).wideArt;
+    const wides: string[] = [];
+    const addWide = (u: string) => { if (u && wides.indexOf(u) < 0) wides.push(u); };
+    if (wantWide && lookKey && /^\d+$/.test(lookKey)) {
+      // your own banner art first (a non-Steam game has only this), then Steam's header and hero
+      ["png", "jpg", "jpeg", "webp"].forEach((x) => addWide(`/customimages/${lookKey}.${x}`));
+      if (!shortcut) {
+        addWide(`/assets/${lookKey}/header.jpg`);
+        addWide(`/assets/${lookKey}/library_hero.jpg`);
       }
     }
     const d: Document = doc;
@@ -2523,35 +2635,52 @@ export class Engine {
       pick: `${SHAPE_LABELS[look.shapeId]}, ${look.shapeId === "cartridge" ? CART_LABELS[look.cart] : look.miniDisc ? "small disc" : "disc"}`
         + (lookKey ? "" : " (the game was not identified, so its collections could not be read)"),
       onScreen: seen, cands: cands.slice(), results: cands.map(() => "not tried"), chose: "(nothing yet)",
+      wides: [], wideResults: [], label: "",
     };
     this.lastArt = diag;
-    const go = (art: string): boolean => {
+    const go = (art: string, labelArt: string): boolean => {
       diag.chose = art || "(none: the case and disc stay plain colour)";
+      if (wantWide) diag.label = labelArt || "(none found: the label falls back to the cover)";
       try {
-        const ok = runInsert(d, { rect, art, look }, this.settings.insertTarget, this.settings.insertSound, { eject, tear });
+        const ok = runInsert(d, { rect, art, look, labelArt }, this.settings.insertTarget, this.settings.insertSound, { eject, tear });
         if (ok && tear && lookKey && this.onTear) this.onTear(lookKey);
         return ok;
       } catch (e) { this.noteError(e); return false; }
     };
     // The cover already on screen is the best art there is, but only when it really loaded: Steam loads covers
     // lazily, so currentSrc can still be a placeholder (or empty), and using it blind painted a blank disc.
-    if (b && b.img.complete && b.img.naturalWidth > 10) { diag.results[0] = "used: already loaded on screen"; return go(cands[0]); }
-    if (b) diag.results[0] = "on screen but not loaded yet; trying it with the rest";
-    if (!cands.length) return go("");
+    const onScreenReady = !!(b && b.img.complete && b.img.naturalWidth > 10);
+    // with no banner art to wait for there is nothing to hold the animation up for
+    if (onScreenReady && !wides.length) { diag.results[0] = "used: already loaded on screen"; return go(cands[0], ""); }
+    if (b) diag.results[0] = onScreenReady ? "loaded on screen; waiting for the banner art" : "on screen but not loaded yet; trying it with the rest";
+    if (!cands.length && !wides.length) return go("", "");
     // load the art first, all candidates at once, and take the best one that loads (at most ~1.5 s), so the case and
     // the disc are never blank. Relative addresses are Steam's own (steamloopback.host), as in its own pages.
     const view = d.defaultView as any;
     const done: boolean[] = [], good: boolean[] = [];
+    const wDone: boolean[] = [], wGood: boolean[] = [];
     let settled = false;
+    /** the first address of a list that loaded, "" when they are all done and none worked, null while waiting */
+    const best = (list: string[], dn: boolean[], gd: boolean[], force: boolean): string | null => {
+      for (let i = 0; i < list.length; i++) {
+        if (gd[i]) return list[i];
+        if (!dn[i] && !force) return null; // an earlier, better one may still be coming
+      }
+      return "";
+    };
     const decide = (force: boolean) => {
       if (settled) return;
-      for (let i = 0; i < cands.length; i++) {
-        if (good[i]) { settled = true; go(cands[i]); return; }
-        if (!done[i] && !force) return; // a better one may still come
-      }
-      if (force || done.filter(Boolean).length === cands.length) { settled = true; go(""); }
+      const cover = best(cands, done, good, force);
+      if (cover === null) return;
+      const label = best(wides, wDone, wGood, force); // "" at once when no banner art is wanted
+      if (label === null) return;
+      settled = true;
+      go(cover, label);
     };
+    // the cover already on screen needs no second load: it is candidate 0 and has already loaded
+    if (onScreenReady) { done[0] = true; good[0] = true; }
     cands.forEach((u, i) => {
+      if (done[i]) return;
       const im = new view.Image();
       im.onload = () => {
         done[i] = true;
@@ -2561,6 +2690,20 @@ export class Engine {
         decide(false);
       };
       im.onerror = () => { done[i] = true; diag.results[i] = "could not be loaded"; decide(false); };
+      im.src = u;
+    });
+    diag.wides = wides.slice();
+    diag.wideResults = wides.map(() => "not tried");
+    wides.forEach((u, i) => {
+      const im = new view.Image();
+      im.onload = () => {
+        wDone[i] = true;
+        // landscape: a header or hero is far wider than tall, a portrait cover filed under this name is not
+        wGood[i] = im.naturalWidth > 10 && im.naturalWidth >= im.naturalHeight * 1.2;
+        diag.wideResults[i] = `loaded ${im.naturalWidth}x${im.naturalHeight}${wGood[i] ? "" : " but not banner art"}`;
+        decide(false);
+      };
+      im.onerror = () => { wDone[i] = true; diag.wideResults[i] = "could not be loaded"; decide(false); };
       im.src = u;
     });
     setTimeout(() => decide(true), 1500);
@@ -2642,6 +2785,9 @@ export class Engine {
       if (!a.cands.length) lines.push("  no art addresses to try at all");
       a.cands.forEach((u, i) => lines.push(`  art ${i + 1}: ${a.results[i]} <- ${u.slice(0, 140)}`));
       lines.push(`  used: ${a.chose.slice(0, 140)}`);
+      // a landscape cartridge label is printed with the game's banner art, looked for separately from the cover
+      a.wides.forEach((u, i) => lines.push(`  banner art ${i + 1}: ${a.wideResults[i]} <- ${u.slice(0, 140)}`));
+      if (a.label) lines.push(`  label used: ${a.label.slice(0, 140)}`);
     }
     return lines;
   }

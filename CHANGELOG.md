@@ -5,6 +5,7 @@
 ### Cartridges per console (new)
 - The launch animation knows six cartridges now, not one: **Switch card, DS card, 3DS card, NES cart, SNES cart and GBA cart**, each with its own size, outline, label and plastic. A console cartridge is pushed home with a heavier clunk than a card clicking in.
 - **GameCube's small disc**: an 80 mm disc in a smaller well, instead of a full-size 120 mm one. Also used by the Wii looks.
+- The **GBA cartridge** is drawn as one: a wide grey slab with the label across the top, a ridged lip along the bottom and the contacts recessed behind it. It used to be a tall, dark, notched card, which is a Switch game card. Its landscape label is printed with the game's **banner art**, since a portrait cover cropped into that strip shows only the middle of the cover; the case itself keeps the cover.
 - Both are picked from the name, so an overlay or collection called SNES, GBA, 3DS, Famicom or GameCube gets the right one with no setup. Each overlay can also be set by hand, and there is a default for everything else under *Case shape*.
 
 ### Console overlays from SteamGridDB (new)
@@ -20,6 +21,7 @@
 ### Cases on Home's banner art (new)
 - The game you played last on Home uses wide banner art instead of a portrait cover, so it was the one tile that stayed flat while everything around it was a case. *Banner art too*, under "Also on Home and game pages", gives it one as well.
 - The hinge, colour band and sleeve edge are laid out for a wide cover, so they read at the same thickness as on a portrait case rather than being stretched.
+- **Every effect now reaches banner art**: the plastic sleeve, gloss, colour band, wear and the full 3D box with its spine, top and back, the foil shine and the gentle float on hover. Steam draws banner art as a bare `<img>`, and nothing can be put inside a picture -- no child element and no `::after` either -- so it could only ever be given a coloured edge and a shadow. The case is drawn by a layer placed over the picture instead, the same trick the console frames use, and the picture's flat coloured edge comes off now that the side is a real 3D face. A picture that is itself the tile Steam moves still has none: a layer beside it would not turn with it, and the self-check says so.
 
 ### Which screens get cases
 - **Cases on the collections screen** can be switched off, so the list of collections stays flat and the cases start once you press into one. On by default, so nothing changes unless you ask.
