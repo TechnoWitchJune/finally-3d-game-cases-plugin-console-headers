@@ -2417,7 +2417,7 @@ export class Engine {
   private lastInsert = { key: "", t: 0 };
   /** What the last insert animation found for its artwork. Saved so one report explains a blank disc:
    *  which game was asked for, whether its cover was on screen, every address tried and what each one did. */
-  lastArt: { t: number; asked: string; found: string; onScreen: string[]; cands: string[]; results: string[]; chose: string } | null = null;
+  lastArt: { t: number; asked: string; found: string; pick: string; onScreen: string[]; cands: string[]; results: string[]; chose: string } | null = null;
   /** Play the insert animation for a game (key = unsigned app id). With null: the game page you are on, or any visible cover. */
   /** Called when a sealed game's wrap was torn off (its own "Sealed" wear can then be removed). */
   onTear: ((key: string) => void) | null = null;
@@ -2518,6 +2518,10 @@ export class Engine {
     this.watches.forEach((w) => { if (!w.doc.hidden) w.tracked.forEach((tr) => { if (tr.img.isConnected && seen.length < 12) seen.push(`${tr.appid || "no id"}(${tr.how})`); }); });
     const diag: NonNullable<Engine["lastArt"]> = {
       t: Date.now(), asked: key === null ? "(any visible cover)" : key, found: b ? `cover on screen, id ${b.key}` : "no cover on screen",
+      // what went into the slot and why: a launch whose game could not be identified knows none of its
+      // collections, so it falls back to the default cartridge however the collection itself is set
+      pick: `${SHAPE_LABELS[look.shapeId]}, ${look.shapeId === "cartridge" ? CART_LABELS[look.cart] : look.miniDisc ? "small disc" : "disc"}`
+        + (lookKey ? "" : " (the game was not identified, so its collections could not be read)"),
       onScreen: seen, cands: cands.slice(), results: cands.map(() => "not tried"), chose: "(nothing yet)",
     };
     this.lastArt = diag;
@@ -2633,6 +2637,7 @@ export class Engine {
       lines.push(`Last insert animation, ${Math.round((Date.now() - a.t) / 1000)}s ago - where the artwork came from:`);
       lines.push(`  game asked for: ${a.asked}`);
       lines.push(`  its cover: ${a.found}`);
+      lines.push(`  case and slot: ${a.pick}`);
       if (a.onScreen.length) lines.push(`  covers on screen belong to: ${a.onScreen.join(", ")}`);
       if (!a.cands.length) lines.push("  no art addresses to try at all");
       a.cands.forEach((u, i) => lines.push(`  art ${i + 1}: ${a.results[i]} <- ${u.slice(0, 140)}`));
