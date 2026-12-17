@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { FaCube } from "react-icons/fa";
 import {
   CheckLine, CustomColor, DEFAULTS, Engine, Provider, SHAPE_IDS, SHAPE_LABELS, Settings, ShapeId, STYLE_IDS, StyleId, WEAR_IDS,
-  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, hexToHsl, hslToHex, loadSettings, shapeFor, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel, templateIds,
+  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, hexToHsl, hslToHex, loadSettings, shapeFor, cartFor, miniDiscFor, CART_IDS, CART_LABELS, CartId, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel, templateIds,
 } from "./engine";
 import { LaunchGate } from "./launch";
 
@@ -930,6 +930,28 @@ function CasesPage() {
                     </DialogButton>
                   ))}
                 </div>
+                {real === "cartridge" ? (
+                  <div>
+                    <div className="c3d-hint" style={{ margin: "8px 0 6px 0" }}>
+                      Which cartridge goes into the slot.
+                      {!s.tplCarts[id] || s.tplCarts[id] === "auto" ? ` Automatic: ${CART_LABELS[cartFor(s, id)]}.` : ""}
+                    </div>
+                    <div className="c3d-seg3">
+                      {(["auto", ...CART_IDS] as (CartId | "auto")[]).map((ck) => (
+                        <DialogButton key={ck} className={(s.tplCarts[id] || "auto") === ck ? "on" : ""}
+                          onClick={() => commit({ ...s, tplCarts: { ...s.tplCarts, [id]: ck } })}>
+                          {CART_LABELS[ck]}
+                        </DialogButton>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ marginTop: 8 }}>
+                    <ToggleField label="Small disc (GameCube)" description="An 80 mm disc in a smaller well, instead of a full-size 120 mm one"
+                      checked={miniDiscFor(s, id)}
+                      onChange={(v: boolean) => commit({ ...s, miniDisc: { ...s.miniDisc, [id]: v } })} />
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1110,6 +1132,21 @@ function Content() {
           <div className="c3d-seg">
             {(["auto", ...SHAPE_IDS] as (ShapeId | "auto")[]).map((sh) => (
               <DialogButton key={sh} className={s.shape === sh ? "on" : ""} onClick={() => change({ shape: sh })}>{SHAPE_LABELS[sh]}</DialogButton>
+            ))}
+          </div>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <div className="c3d-hint" style={{ margin: "6px 0 4px 0" }}>
+            Cartridge for the launch animation, when a game's case is a cartridge. A collection or overlay named after
+            a console picks its own; this is for everything else.
+          </div>
+        </PanelSectionRow>
+        <PanelSectionRow>
+          <div className="c3d-seg3">
+            {CART_IDS.map((ck) => (
+              <DialogButton key={ck} className={s.cart === ck ? "on" : ""} onClick={() => change({ cart: ck })}>
+                {CART_LABELS[ck]}
+              </DialogButton>
             ))}
           </div>
         </PanelSectionRow>

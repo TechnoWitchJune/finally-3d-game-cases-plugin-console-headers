@@ -59,6 +59,107 @@ const SLEEVE_R: Record<ShapeId, number> = { keepcase: 7, cartridge: 10, jewel: 2
 // which case each console look comes in when the shape is "Auto"
 const STYLE_SHAPE: Record<string, ShapeId> = { red: "cartridge", psp: "cartridge", ps1: "jewel", dreamcast: "jewel", pc: "bigbox" };
 
+// ---------- cartridges and small discs for the launch animation ----------
+// The case shape decides whether a disc or a cartridge goes into the slot; this decides WHICH one. It only
+// changes the thing being inserted: the animation's timeline is the same for all of them.
+// Sizes are relative, not to scale: a real DS card is 33 mm against a 135 mm SNES cart, and at true scale the
+// small ones would be specks next to the case. They keep their order (GBA small, SNES chunky) inside a range
+// that stays readable.
+export type CartId = "switch" | "ds" | "3ds" | "nes" | "snes" | "gba";
+export const CART_IDS: CartId[] = ["switch", "ds", "3ds", "nes", "snes", "gba"];
+export const CART_LABELS: Record<string, string> = {
+  auto: "Auto", switch: "Switch card", ds: "DS card", "3ds": "3DS card",
+  nes: "NES cart", snes: "SNES cart", gba: "GBA cart",
+};
+
+export interface CartSpec {
+  w: number;        // width as a fraction of the case's width
+  ar: number;       // height / width
+  clip: string;     // outline
+  radius: number;   // corner rounding in px
+  body: string;     // the plastic
+  art: { l: number; t: number; r: number; h: number }; // the label, in % of the cartridge
+  contacts: "bottom" | "none";
+  grip: boolean;    // moulded finger grooves down the sides
+  sound: "card" | "chunk";
+}
+
+const SQUARE = "polygon(0 0, 100% 0, 100% 100%, 0 100%)";
+export const CARTS: Record<CartId, CartSpec> = {
+  // the notched corner of a Switch game card, gold contacts along the bottom
+  switch: {
+    w: 0.5, ar: 1.16, clip: "polygon(0 0, 80% 0, 100% 12%, 100% 100%, 0 100%)", radius: 7,
+    body: "linear-gradient(180deg,#2c2f36,#101216)", art: { l: 7, t: 6, r: 7, h: 62 },
+    contacts: "bottom", grip: false, sound: "card",
+  },
+  // DS: almost square, light grey plastic, the label covers nearly the whole face
+  ds: {
+    w: 0.46, ar: 1.06, clip: "polygon(0 0, 88% 0, 100% 9%, 100% 100%, 0 100%)", radius: 6,
+    body: "linear-gradient(180deg,#d8dade,#9ea3ab)", art: { l: 6, t: 5, r: 6, h: 72 },
+    contacts: "bottom", grip: false, sound: "card",
+  },
+  // 3DS: the same card, in black, with the tab on its corner
+  "3ds": {
+    w: 0.46, ar: 1.06, clip: "polygon(0 0, 88% 0, 100% 9%, 100% 100%, 0 100%)", radius: 6,
+    body: "linear-gradient(180deg,#26282d,#0d0e11)", art: { l: 6, t: 5, r: 6, h: 72 },
+    contacts: "bottom", grip: false, sound: "card",
+  },
+  // NES: tall grey block, label across the top two thirds, plain ridged plastic below
+  nes: {
+    w: 0.78, ar: 1.1, clip: SQUARE, radius: 4,
+    body: "linear-gradient(180deg,#b9bcc1,#86898f)", art: { l: 9, t: 8, r: 9, h: 58 },
+    contacts: "none", grip: true, sound: "chunk",
+  },
+  // SNES: wider, with the tapered top corners and grooves of an American cartridge
+  snes: {
+    w: 0.82, ar: 0.95, clip: "polygon(14% 0, 86% 0, 100% 13%, 100% 100%, 0 100%, 0 13%)", radius: 5,
+    body: "linear-gradient(180deg,#9fa3a9,#6e7279)", art: { l: 11, t: 15, r: 11, h: 56 },
+    contacts: "none", grip: true, sound: "chunk",
+  },
+  // GBA: small and tall, the label almost the whole face, contacts along the bottom
+  gba: {
+    w: 0.38, ar: 1.5, clip: "polygon(0 0, 100% 0, 100% 100%, 12% 100%, 0 88%)", radius: 5,
+    body: "linear-gradient(180deg,#4a4e57,#23262c)", art: { l: 8, t: 6, r: 8, h: 66 },
+    contacts: "bottom", grip: false, sound: "card",
+  },
+};
+
+export function cartFor(s: Settings, styleId: string): CartId {
+  if (styleId.indexOf(TPL_PREFIX) === 0) {
+    const own = s.tplCarts[styleId];
+    if (own && own !== "auto") return own;
+    const g = guessCart(tplLabel(styleId));
+    if (g) return g;
+  }
+  const g = guessCart(styleId === "red" ? "switch" : styleId);
+  return g || s.cart;
+}
+
+/** Consoles whose disc is the small 80 mm kind. */
+export function guessMini(name: string): boolean {
+  return /game ?cube|\bgcn?\b|\bwii\b|wii ?u/i.test(name || "");
+}
+
+/** Is this look's disc the small kind? Set by hand if you have, else read from the name. */
+export function miniDiscFor(s: Settings, styleId: string): boolean {
+  const own = s.miniDisc[styleId];
+  if (typeof own === "boolean") return own;
+  if (styleId.indexOf(TPL_PREFIX) === 0) return guessMini(tplLabel(styleId));
+  return styleId === "purple" || styleId === "wee" || styleId === "wee2";
+}
+
+/** A console name (an overlay's name, or a collection's) to the cartridge that console used. */
+export function guessCart(name: string): CartId | null {
+  const n = (name || "").toLowerCase();
+  if (/\b3ds\b/.test(n)) return "3ds";
+  if (/\bn?ds\b|nintendo ds|dsi/.test(n)) return "ds";
+  if (/\bgba\b|game ?boy advance|advance/.test(n)) return "gba";
+  if (/\bsnes\b|super ?nintendo|super ?famicom|\bsfc\b/.test(n)) return "snes";
+  if (/\bnes\b|famicom|nintendo entertainment/.test(n)) return "nes";
+  if (/switch|\bnx\b/.test(n)) return "switch";
+  return null;
+}
+
 export type WearId = "none" | "sealed" | "light" | "worn" | "battered" | "faded" | "rental";
 export const WEAR_IDS: WearId[] = ["none", "sealed", "light", "worn", "battered", "faded", "rental"];
 export const WEAR_LABELS: Record<string, string> = {
@@ -325,6 +426,9 @@ export interface Settings {
   names: Record<string, string>;         // your names for the four console-family looks
   shape: ShapeId | "auto";               // case shape (auto = by console look)
   tplShapes: Record<string, ShapeId | "auto">; // case shape per console overlay, key = "tpl:<file>"
+  cart: CartId;                          // which cartridge goes in when the shape is a cartridge
+  tplCarts: Record<string, CartId | "auto">;   // that, per console overlay
+  miniDisc: Record<string, boolean>;     // GameCube-sized (80mm) disc, per console overlay
   wear: WearId;                          // default wear
   playWear: boolean;                     // wear follows how much you played the game
   wearSpeed: "slow" | "normal" | "fast"; // how quickly playtime wears a case
@@ -361,7 +465,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
-  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
+  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
   customs: [], games: {}, collections: {},
 };
 
@@ -404,15 +508,20 @@ function cleanNames(m: any): Record<string, string> {
   return out;
 }
 
-function cleanTplShapes(m: any): Record<string, ShapeId | "auto"> {
-  const out: Record<string, ShapeId | "auto"> = {};
+/** Per-overlay settings: the key must be a real overlay id and the value must pass `ok`. */
+function cleanTplMap<T>(m: any, ok: (v: any) => boolean): Record<string, T> {
+  const out: Record<string, T> = {};
   if (m && typeof m === "object") {
     for (const k of Object.keys(m)) {
       if (k.indexOf(TPL_PREFIX) !== 0 || !TPL_NAME_OK.test(k.slice(TPL_PREFIX.length))) continue;
-      if (m[k] === "auto" || SHAPE_IDS.indexOf(m[k]) >= 0) out[k] = m[k];
+      if (ok(m[k])) out[k] = m[k];
     }
   }
   return out;
+}
+
+function cleanTplShapes(m: any): Record<string, ShapeId | "auto"> {
+  return cleanTplMap<ShapeId | "auto">(m, (v) => v === "auto" || SHAPE_IDS.indexOf(v) >= 0);
 }
 
 function cleanWears(m: any): Record<string, WearId> {
@@ -452,6 +561,9 @@ export function sanitize(x: any): Settings {
     names: cleanNames(x.names),
     shape: SHAPE_IDS.indexOf(x.shape) >= 0 ? x.shape : "auto",
     tplShapes: cleanTplShapes(x.tplShapes),
+    cart: CART_IDS.indexOf(x.cart) >= 0 ? x.cart : DEFAULTS.cart,
+    tplCarts: cleanTplMap(x.tplCarts, (v) => v === "auto" || CART_IDS.indexOf(v) >= 0),
+    miniDisc: cleanTplMap(x.miniDisc, (v) => typeof v === "boolean"),
     wear: WEAR_IDS.indexOf(x.wear) >= 0 ? x.wear : DEFAULTS.wear,
     playWear: b(x.playWear, DEFAULTS.playWear),
     wearSpeed: x.wearSpeed === "slow" || x.wearSpeed === "fast" ? x.wearSpeed : "normal",
@@ -1108,7 +1220,7 @@ export const OWNER_ATTR = "data-sanso-owner";
 const BATCH = 24;          // images per slice
 const DISCOVER_MS = 3000;  // cheap check for new/closed Steam windows and screen changes (no page scan)
 
-export interface Look { style: StyleId; pal: Pal; shapeId: ShapeId; shape: { depth: number; radius: number; rim: number }; depthPx: number; wear: WearId }
+export interface Look { style: StyleId; pal: Pal; shapeId: ShapeId; shape: { depth: number; radius: number; rim: number }; depthPx: number; wear: WearId; cart: CartId; miniDisc: boolean }
 
 // everything that decides how one game's case looks
 export function lookFor(s: Settings, prov: Provider, appid: string | null): Look {
@@ -1119,7 +1231,7 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null): Look
   // with the sleeve, real keepcase corners: rounder plastic, the jewel case stays sharp
   const shape = s.sleeve ? { ...base, radius: SLEEVE_R[shapeId] } : base;
   const info = s.playWear && appid ? prov.playInfo(appid) : null;
-  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info) };
+  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info), cart: cartFor(s, style), miniDisc: miniDiscFor(s, style) };
 }
 
 class DocWatch {
@@ -1472,7 +1584,9 @@ function box(doc: Document, css: string): HTMLElement {
 
 // Case and disc sounds, made on the spot with Web Audio (no sound files): plastic clicks, the disc lifting,
 // the slide into the slot, the drive spinning up and the final clunk. Times are in ms from the start.
-export function insertSounds(view: Window, card: boolean, volume: number, mode: "insert" | "eject" = "insert", warp: (ms: number) => number = (ms) => ms): void {
+export function insertSounds(view: Window, kind: "disc" | "card" | "chunk", volume: number, mode: "insert" | "eject" = "insert", warp: (ms: number) => number = (ms) => ms): void {
+  const card = kind !== "disc";      // no drive to spin up
+  const chunk = kind === "chunk";    // a big console cartridge pushed home, not a card clicking in
   try {
     const AC: any = (view as any).AudioContext || (view as any).webkitAudioContext;
     if (!AC) return;
@@ -1537,7 +1651,7 @@ export function insertSounds(view: Window, card: boolean, volume: number, mode: 
     if (card) { click(900, 4200, 0.025, 0.4); } else { click(890, 5200, 0.02, 0.35); click(915, 3600, 0.03, 0.3); }
     // into the slot: slide, (disc) motor spin-up, clunk
     slide(1320, 0.3, 900, 2600, card ? 0.35 : 0.28);
-    if (card) { click(1575, 1800, 0.05, 0.6, 3); thump(1580, 110, 0.12, 0.5); }
+    if (card) { click(1575, chunk ? 1200 : 1800, chunk ? 0.07 : 0.05, 0.6, 3); thump(1580, chunk ? 72 : 110, chunk ? 0.2 : 0.12, chunk ? 0.62 : 0.5); }
     else { thump(1585, 95, 0.14, 0.5); click(1580, 2200, 0.04, 0.45, 3); motor(1600, 0.55, 0.06); }
     // case snaps shut
     click(1850, 2800, 0.035, 0.5); thump(1855, 160, 0.07, 0.25);
@@ -1570,6 +1684,9 @@ export function runInsert(doc: Document, src: InsertSrc, target: "auto" | "handh
   const L = src.look, pal = L.pal;
   const art = src.art ? `url(${JSON.stringify(src.art)})` : `linear-gradient(160deg, ${pal.a}, ${pal.b})`;
   const card = L.shapeId === "cartridge";
+  const cart = CARTS[L.cart] || CARTS.switch;
+  // GameCube's disc is 80 mm against a normal 120 mm one
+  const discK = !card && L.miniDisc ? 0.667 : 1;
   const rad = Math.max(3, L.shape.radius + 2);
 
   // final size and place of the case: big and centred a little to the right, so the cover can swing open to the left
@@ -1600,11 +1717,15 @@ export function runInsert(doc: Document, src: InsertSrc, target: "auto" | "handh
   const shell = `linear-gradient(135deg, rgba(255,255,255,.10), rgba(0,0,0,.25)), ${pal.b}`;
   stage.appendChild(box(doc, `inset:0;border-radius:${rad}px;background:${shell};transform:translateZ(-${d}px);box-shadow:0 30px 60px rgba(0,0,0,.55);`));
   // inside: dark plastic tray with the hub (or a card slot)
+  const k = (v: number) => (v * discK).toFixed(2) + "%";
   const tray = card
     ? `linear-gradient(180deg, rgba(255,255,255,.05), rgba(0,0,0,.2)), repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 2px, transparent 2px 6px), #15171c`
-    : `radial-gradient(circle at 50% 50%, #3d424b 0 4.5%, #0b0c0f 5% 6.5%, #2c3038 7% 10.5%, #121418 11% 42%, rgba(255,255,255,.07) 42.6% 43.4%, #14161b 44% 100%)`;
+    : `radial-gradient(circle at 50% 50%, #3d424b 0 ${k(4.5)}, #0b0c0f ${k(5)} ${k(6.5)}, #2c3038 ${k(7)} ${k(10.5)}, #121418 ${k(11)} ${k(42)}, rgba(255,255,255,.07) ${k(42.6)} ${k(43.4)}, #14161b ${k(44)} 100%)`;
   stage.appendChild(box(doc, `left:4%;top:3%;right:4%;bottom:3%;border-radius:${Math.max(2, rad - 2)}px;background:${tray};transform:translateZ(-${d - 2}px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06), inset 0 8px 18px rgba(0,0,0,.5);`));
-  if (card) stage.appendChild(box(doc, `left:22%;top:16%;width:56%;height:40%;border-radius:6px;background:rgba(0,0,0,.55);box-shadow:inset 0 0 0 2px rgba(255,255,255,.07);transform:translateZ(-${d - 3}px);`));
+  if (card) {
+    const rw = Math.round(cart.w * 100 * 1.08), rh = Math.round(cart.w * cart.ar * 100 * 1.08 / 1.5);
+    stage.appendChild(box(doc, `left:${((100 - rw) / 2).toFixed(1)}%;top:14%;width:${rw}%;height:${rh}%;border-radius:${cart.radius}px;background:rgba(0,0,0,.55);box-shadow:inset 0 0 0 2px rgba(255,255,255,.07);transform:translateZ(-${d - 3}px);`));
+  }
   // walls: spine (left, hinge side), top, bottom, right
   stage.appendChild(box(doc, `top:0;bottom:0;left:0;width:${d}px;transform-origin:left center;transform:rotateY(90deg);background:linear-gradient(90deg, ${pal.a}, ${pal.b});`));
   stage.appendChild(box(doc, `top:0;bottom:0;right:0;width:${d}px;transform-origin:right center;transform:rotateY(-90deg);background:linear-gradient(270deg, ${pal.b}, ${pal.a});`));
@@ -1628,19 +1749,28 @@ export function runInsert(doc: Document, src: InsertSrc, target: "auto" | "handh
   const handheld = variant !== "console";
   const slotY = H - 7, slotX = W - 7;
   const layer = box(doc, `inset:0;${handheld ? `clip-path:inset(0 0 ${H - slotY}px 0);` : `clip-path:inset(0 ${W - slotX}px 0 0);`}`);
-  const D = Math.round(card ? cw * 0.5 : cw * 0.76);
-  const DH = card ? Math.round(D * 1.16) : D;
+  const D = Math.round(card ? cw * cart.w : cw * 0.76 * discK);
+  const DH = card ? Math.round(D * cart.ar) : D;
   const dcx = cx + cw / 2, dcy = cy + ch * (card ? 0.36 : 0.5);
   const holder = box(doc, `left:${Math.round(dcx - D / 2)}px;top:${Math.round(dcy - DH / 2)}px;width:${D}px;height:${DH}px;opacity:0;will-change:transform,opacity;`);
-  const shadow = box(doc, `left:6%;top:9%;width:88%;height:88%;border-radius:${card ? "10px" : "50%"};background:rgba(0,0,0,.55);filter:blur(10px);`);
+  const shadow = box(doc, `left:6%;top:9%;width:88%;height:88%;border-radius:${card ? cart.radius + "px" : "50%"};background:rgba(0,0,0,.55);filter:blur(10px);`);
   holder.appendChild(shadow);
   // the disc / card, printed with the game's art (built twice: one sits in the tray, one flies to the slot)
   const makeItem = (): { el: HTMLElement; spin: HTMLElement | null } => {
     const el = box(doc, "inset:0;");
     if (card) {
-      const c = box(doc, `inset:0;border-radius:7px;clip-path:polygon(0 0, 80% 0, 100% 12%, 100% 100%, 0 100%);background:linear-gradient(180deg,#2c2f36,#101216);box-shadow:inset 0 0 0 2px rgba(255,255,255,.18);`);
-      c.appendChild(box(doc, `left:7%;top:6%;right:7%;height:62%;border-radius:4px;background:${art} center/cover no-repeat;box-shadow:0 0 0 2px rgba(255,255,255,.85);`));
-      c.appendChild(box(doc, `left:14%;right:14%;bottom:6%;height:10%;background:repeating-linear-gradient(90deg,#e0bf55 0 3px,#8a6d1c 3px 4px,transparent 4px 7px);border-radius:2px;`));
+      const a = cart.art;
+      const c = box(doc, `inset:0;border-radius:${cart.radius}px;clip-path:${cart.clip};-webkit-clip-path:${cart.clip};background:${cart.body};box-shadow:inset 0 0 0 2px rgba(255,255,255,.18);`);
+      // the label, printed with the game's art
+      c.appendChild(box(doc, `left:${a.l}%;top:${a.t}%;right:${a.r}%;height:${a.h}%;border-radius:${Math.max(2, cart.radius - 3)}px;background:${art} center/cover no-repeat;box-shadow:0 0 0 2px rgba(255,255,255,.85);`));
+      // moulded finger grooves down both sides of a console cartridge
+      if (cart.grip) {
+        c.appendChild(box(doc, `left:0;top:${a.t + a.h + 6}%;width:7%;bottom:6%;background:repeating-linear-gradient(180deg, rgba(0,0,0,.26) 0 2px, rgba(255,255,255,.12) 2px 4px);`));
+        c.appendChild(box(doc, `right:0;top:${a.t + a.h + 6}%;width:7%;bottom:6%;background:repeating-linear-gradient(180deg, rgba(0,0,0,.26) 0 2px, rgba(255,255,255,.12) 2px 4px);`));
+      }
+      if (cart.contacts === "bottom") {
+        c.appendChild(box(doc, `left:14%;right:14%;bottom:6%;height:10%;background:repeating-linear-gradient(90deg,#e0bf55 0 3px,#8a6d1c 3px 4px,transparent 4px 7px);border-radius:2px;`));
+      }
       c.appendChild(box(doc, `inset:0;background:linear-gradient(120deg, rgba(255,255,255,.28), rgba(255,255,255,0) 40%);`));
       el.appendChild(c);
       return { el, spin: null };
@@ -1798,7 +1928,7 @@ export function runInsert(doc: Document, src: InsertSrc, target: "auto" | "handh
   }
   // eject: everything runs backwards, from the slot back into the case and back to the cover's place
   if (eject) fx.forEach((a) => { try { a.reverse(); } catch (e) { /* ignore */ } });
-  if (sound) insertSounds(view, card, 0.85, eject ? "eject" : "insert", warp);
+  if (sound) insertSounds(view, card ? cart.sound : "disc", 0.85, eject ? "eject" : "insert", warp);
   const done = () => { fx.forEach((a) => { try { a.cancel(); } catch (e) { /* ignore */ } }); try { if (root.isConnected) root.remove(); } catch (e) { /* ignore */ } };
   setTimeout(done, T_END + 80);
   return true;

@@ -2,6 +2,11 @@
 
 ## 1.12.0
 
+### Cartridges per console (new)
+- The launch animation knows six cartridges now, not one: **Switch card, DS card, 3DS card, NES cart, SNES cart and GBA cart**, each with its own size, outline, label and plastic. A console cartridge is pushed home with a heavier clunk than a card clicking in.
+- **GameCube's small disc**: an 80 mm disc in a smaller well, instead of a full-size 120 mm one. Also used by the Wii looks.
+- Both are picked from the name, so an overlay or collection called SNES, GBA, 3DS, Famicom or GameCube gets the right one with no setup. Each overlay can also be set by hand, and there is a default for everything else under *Case shape*.
+
 ### Console overlays from SteamGridDB (new)
 - Paste a SteamGridDB image address in *Looks → Colours → Console overlays* and the frame is downloaded straight to the Deck; no Desktop Mode, no file copying. You can still drop pictures into the folder by hand.
 - Overlays are their own group at the top of every look list, so picking the right system for a **collection** is one press: every game in it gets that console's printed cover with its own art inside the window.
