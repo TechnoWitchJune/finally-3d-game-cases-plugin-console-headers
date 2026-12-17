@@ -129,6 +129,17 @@ def sniff_ext(raw: bytes) -> Optional[str]:
     return None
 
 
+def extract_image_url(html_text: str) -> Optional[str]:
+    """The picture on a SteamGridDB grid page, from its og:image tag, so a page link can be pasted as-is."""
+    for pat in (r'<meta[^>]+?property=["\']og:image["\'][^>]*?content=["\']([^"\']+)["\']',
+                r'<meta[^>]+?content=["\']([^"\']+)["\'][^>]*?property=["\']og:image["\']'):
+        m = re.search(pat, html_text, re.I)
+        if m:
+            url = m.group(1).replace("&amp;", "&").strip()
+            return url or None
+    return None
+
+
 def save_downloaded_template(folder: str, name: str, raw: bytes) -> Dict[str, Any]:
     """Write a downloaded frame into the templates folder, under a checked name and only if it is really a picture."""
     if len(raw) > MAX_TEMPLATE_BYTES:
@@ -330,6 +341,16 @@ class Plugin:
             if not isinstance(url, str) or not template_url_ok(url):
                 return {"ok": False, "error": "only https://www.steamgriddb.com addresses can be downloaded"}
             raw = await asyncio.to_thread(_fetch_bytes_blocking, url, MAX_TEMPLATE_BYTES + 1)
+            # a grid page was pasted instead of the picture itself: find the picture on it and fetch that.
+            # The address it gives has to pass the same host check, so the page cannot send us elsewhere.
+            if sniff_ext(raw) is None and b"<" in raw[:1024]:
+                found = extract_image_url(raw[:400000].decode("utf-8", "replace"))
+                if not found:
+                    return {"ok": False, "error": "no picture found on that page. Open the grid, right-click the "
+                                                  "picture itself and copy the image address."}
+                if not template_url_ok(found):
+                    return {"ok": False, "error": "that page points its picture somewhere other than SteamGridDB"}
+                raw = await asyncio.to_thread(_fetch_bytes_blocking, found, MAX_TEMPLATE_BYTES + 1)
             return await asyncio.to_thread(save_downloaded_template, self.template_dir, name, raw)
         except Exception as e:
             log.error("fetch_template: %s" % e)

@@ -666,17 +666,22 @@ function Picker(props: { s: Settings; target: Target; onPick: (id: StyleId | nul
     <div>
       <h2>Look for: {target.name}</h2>
       <DialogButton style={{ marginBottom: 10 }} onClick={props.onBack}>Back</DialogButton>
-      {frames.length > 0 && (
+      <h2>System overlay</h2>
+      {frames.length > 0 ? (
         <div>
-          <h2>System overlay</h2>
           <div className="c3d-hint">
             A printed console cover{target.kind === "coll" ? " for every game in this collection" : ""}: the game's own art
             is placed inside the frame's window. Add more under Colours &rarr; Console overlays.
           </div>
           <div className="c3d-grid">{frames.map(button)}</div>
         </div>
+      ) : (
+        <div className="c3d-hint">
+          No console overlays yet. Go to the <b>Colours</b> tab &rarr; <b>Console overlays</b> and paste a
+          steamgriddb.com link, then come back here and the frames will be listed.
+        </div>
       )}
-      {frames.length > 0 && <h2>Plain colours</h2>}
+      <h2>Plain colours</h2>
       <div className="c3d-grid">
         {target.kind !== "default" && (
           <DialogButton className={!cur ? "on" : ""} onClick={() => props.onPick(null)}>Automatic</DialogButton>
@@ -873,9 +878,11 @@ function CasesPage() {
           <div className="c3d-hint">
             A printed console cover (PS3, Xbox, Saturn...) instead of a plain colour: the game's own art goes inside the
             frame's window. Pick one for a whole collection from the Collections tab, so every game in it matches its system.
-            <br /><br />To add one: open a grid on <b>steamgriddb.com</b>, right-click the picture itself and copy the
-            image address, then paste it here. Frames of any shape work; one that doesn't match a cover's shape keeps its
-            own shape and is centred instead of being stretched.
+            <br /><br />To add one: find a frame on <b>steamgriddb.com</b> (its "Templates" collection has console covers for
+            most systems) and paste its link here. The page link works, for example
+            <code> steamgriddb.com/grid/619361</code>, and so does a direct link to the picture.
+            Frames of any shape work; one that doesn't match a cover's shape keeps its own shape and is centred
+            instead of being stretched.
           </div>
           <TextField label="SteamGridDB image address" value={tplUrl} onChange={(e: any) => setTplUrl(e.target.value)} />
           <TextField label="Name for it (e.g. PS3)" value={tplName} onChange={(e: any) => setTplName(e.target.value)} />
