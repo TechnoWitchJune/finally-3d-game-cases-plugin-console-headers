@@ -772,11 +772,18 @@ export function overlayFor(s: Settings, collections: string[], collectionSize: (
 }
 
 /** The look a game was actually given, or null when nothing more specific than the default covers it. */
+/** A look chosen by hand for this game or for one of its collections, with no guessing from names. */
+export function chosenStyleOrNull(s: Settings, appid: string | null, collections: string[]): StyleId | null {
+  if (appid && s.games[appid]) return s.games[appid];
+  for (const c of collections) if (s.collections[c]) return s.collections[c];
+  return null;
+}
+
 export function resolveStyleOrNull(
   s: Settings, appid: string | null, collections: string[], collectionName: (id: string) => string,
 ): StyleId | null {
-  if (appid && s.games[appid]) return s.games[appid];
-  for (const c of collections) if (s.collections[c]) return s.collections[c];
+  const own = chosenStyleOrNull(s, appid, collections);
+  if (own) return own;
   if (s.autoGuess) {
     for (const c of collections) {
       const g = guessStyle(collectionName(c), s);
@@ -1517,8 +1524,14 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?
   // with the sleeve, real keepcase corners: rounder plastic, the jewel case stays sharp
   const shape = s.sleeve ? { ...base, radius: SLEEVE_R[shapeId] } : base;
   const info = s.playWear && appid ? prov.playInfo(appid) : null;
-  // the case body's colour is read off the frame itself: its border pixels, as before console colours existed
-  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
+  // the case body's colour is read off the frame itself: its border pixels, as before console colours existed.
+  // A colour picked by hand for this game or collection still paints the body, so choosing red under an overlay
+  // is not silently ignored; a name guess is not enough, or every overlay would take a colour nobody asked for.
+  const body = console_ ? chosenStyleOrNull(s, appid, colls) : null;
+  // The top band is part of the printed front, so it keeps the frame's own colour: the chosen colour is the plastic
+  // around it - spine, edges, back and the side the case turns on.
+  const pal = body ? { ...paletteFor(s, body), band: paletteFor(s, style).band } : paletteFor(s, style);
+  return { style, pal, shapeId, shape, depthPx: Math.max(3, Math.round(s.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
 }
 
 /** A collection called "GBA" used to get the default card: the look it resolves to is "grey", which says nothing

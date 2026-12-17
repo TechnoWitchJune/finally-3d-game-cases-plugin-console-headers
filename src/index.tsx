@@ -730,8 +730,9 @@ function Picker(props: { s: Settings; target: Target; overlay?: string; onOverla
             <div>
               <div className="c3d-hint">
                 A printed console cover for every game in this collection: the game's own art goes inside the frame's
-                window. Normal covers use the console's tall frame, Home's banner art its wide one. It replaces the
-                colours below. Add more under Colours &rarr; Console overlays.
+                window. Normal covers use the console's tall frame, Home's banner art its wide one. It takes over the
+                front of the case; a colour below still paints the case itself. Add more under Colours &rarr; Console
+                overlays.
               </div>
               <div className="c3d-grid">
                 <DialogButton className={!props.overlay ? "on" : ""} onClick={() => props.onOverlay(null)}>None</DialogButton>
@@ -784,6 +785,12 @@ function Picker(props: { s: Settings; target: Target; overlay?: string; onOverla
         </div>
       )}
       <h2>Plain colours</h2>
+      {target.kind === "coll" && props.overlay && (
+        <div className="c3d-hint">
+          With an overlay on, this colours the case around the frame - its spine, edges and back. Automatic reads the
+          colour off the frame's own border.
+        </div>
+      )}
       <div className="c3d-grid">
         {target.kind !== "default" && (
           <DialogButton className={!cur ? "on" : ""} onClick={() => props.onPick(null)}>Automatic</DialogButton>
@@ -975,7 +982,8 @@ function CasesPage() {
                 <Swatch s={s} id={s.collOverlays[c.id] || own || guess || s.color} />
                 <span className="nm">{c.name} ({c.apps.length})</span>
                 <span className="st">
-                  {s.collOverlays[c.id] ? `Overlay: ${styleLabel(s, s.collOverlays[c.id])}`
+                  {s.collOverlays[c.id]
+                    ? `Overlay: ${styleLabel(s, s.collOverlays[c.id])}${own ? ` - ${styleLabel(s, own)} case` : ""}`
                     : own ? styleLabel(s, own) : guess ? `Auto: ${styleLabel(s, guess)}` : "Default"}
                   {s.collShapes[c.id] ? ` - ${SHAPE_LABELS[s.collShapes[c.id]]}` : ""}
                   {wear ? ` - ${WEAR_LABELS[wear]}` : ""}
