@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { FaCube } from "react-icons/fa";
 import {
   CheckLine, CustomColor, DEFAULTS, Engine, Provider, SHAPE_IDS, SHAPE_LABELS, Settings, ShapeId, STYLE_IDS, StyleId, WEAR_IDS,
-  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, hexToHsl, hslToHex, loadSettings, shapeFor, cartFor, miniDiscFor, CART_IDS, CART_LABELS, CartId, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel, templateIds,
+  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, loadSettings, normalizeHex, shapeFor, cartFor, miniDiscFor, CART_IDS, CART_LABELS, CartId, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel, templateIds,
 } from "./engine";
 import { LaunchGate } from "./launch";
 
@@ -179,6 +179,8 @@ function allGames(): GameInfo[] {
 }
 
 const VERSION = "1.12.0";
+// a few shine colours to hand, since typing a hex code with a controller is no fun
+const SHINE_PRESETS = ["#ffffff", "#ffd84d", "#56e0ff", "#ff5ad1", "#8cff6a", "#ff5a4d"];
 const lifeStats = { api: false, events: 0, last: 0, actions: 0 };
 
 // ---------- optional background part (reports, fallback injection, safe-mode file) ----------
@@ -979,19 +981,10 @@ function Content() {
   const [info, setInfo] = useState<string[]>([]);
   const [busy, setBusy] = useState("");
   const change = (patch: Partial<Settings>) => commit({ ...s, ...patch });
-  // The shine colour is stored as "#rrggbb" (so it can be typed in and shared), but the sliders work in
-  // hue / strength / brightness. Rounding to a hex and back is lossy, and the sliders re-read on every step,
-  // so the slider values live here: dragging the hue does not slowly wash out the strength.
-  const [shineHsl, setShineHsl] = useState(hexToHsl(current.shineColor));
-  useEffect(() => {
-    // the stored colour changed somewhere else (reset button, another window): follow it
-    if (hslToHex(shineHsl.h, shineHsl.s, shineHsl.l) !== s.shineColor) setShineHsl(hexToHsl(s.shineColor));
-  }, [s.shineColor]);
-  const setShine = (patch: Partial<{ h: number; s: number; l: number }>) => {
-    const c = { ...shineHsl, ...patch };
-    setShineHsl(c);
-    change({ shineColor: hslToHex(c.h, c.s, c.l) });
-  };
+  // What is in the colour box. Kept separate from the saved colour so a half-typed value ("#ff3") is not
+  // rewritten under the cursor; it is only saved once it is a real colour.
+  const [hexDraft, setHexDraft] = useState(current.shineColor);
+  useEffect(() => { setHexDraft(s.shineColor); }, [s.shineColor]);
 
   const doCheck = async () => {
     setBusy("Checking...");
@@ -1188,23 +1181,37 @@ function Content() {
             </div>
           </PanelSectionRow>
           <PanelSectionRow>
-            <SliderField label="Shine colour (hue)" value={shineHsl.h} min={0} max={360} step={1} showValue
-              onChange={(v: number) => setShine(shineHsl.s === 0 ? { h: v, s: 80, l: Math.min(shineHsl.l, 72) } : { h: v })} />
+            <TextField label="Shine colour (hex)" value={hexDraft}
+              onChange={(e: any) => {
+                const raw = String(e.target.value);
+                setHexDraft(raw);
+                const v = normalizeHex(raw);
+                if (v) change({ shineColor: v });
+              }} />
           </PanelSectionRow>
           <PanelSectionRow>
-            <SliderField label="Shine strength (0 = white)" value={shineHsl.s} min={0} max={100} step={1} showValue
-              onChange={(v: number) => setShine({ s: v })} />
+            <div className="c3d-seg" style={{ gridTemplateColumns: "repeat(6, 1fr)" }}>
+              {SHINE_PRESETS.map((p) => (
+                <DialogButton key={p} className={s.shineColor === p ? "on" : ""} style={{ padding: 0 }}
+                  onClick={() => { setHexDraft(p); change({ shineColor: p }); }}>
+                  <div style={{ width: "100%", height: 20, borderRadius: 3, background: p, border: "1px solid rgba(255,255,255,.35)" }} />
+                </DialogButton>
+              ))}
+            </div>
           </PanelSectionRow>
           <PanelSectionRow>
-            <SliderField label="Shine brightness" value={shineHsl.l} min={10} max={100} step={1} showValue
-              onChange={(v: number) => setShine({ l: v })} />
+            <SliderField label="Shine brightness" value={s.shineBright} min={10} max={200} step={5} showValue
+              onChange={(v: number) => change({ shineBright: v })} />
           </PanelSectionRow>
           <PanelSectionRow>
             <SliderField label="Shine opacity" value={s.shineOpacity} min={0} max={100} step={1} showValue
               onChange={(v: number) => change({ shineOpacity: v })} />
           </PanelSectionRow>
           <PanelSectionRow>
-            <ButtonItem layout="below" onClick={() => change({ shineColor: DEFAULTS.shineColor, shineOpacity: DEFAULTS.shineOpacity })}>
+            <ButtonItem layout="below" onClick={() => {
+              setHexDraft(DEFAULTS.shineColor);
+              change({ shineColor: DEFAULTS.shineColor, shineOpacity: DEFAULTS.shineOpacity, shineBright: DEFAULTS.shineBright });
+            }}>
               Reset the shine to plain white
             </ButtonItem>
           </PanelSectionRow>

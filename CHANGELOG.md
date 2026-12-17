@@ -19,7 +19,7 @@
 - The hinge, colour band and sleeve edge are laid out for a wide cover, so they read at the same thickness as on a portrait case rather than being stretched.
 
 ### Shine colour (new)
-- The foil shine's colour is yours now: hue, strength, brightness and opacity sliders under *Effects → Foil shine on hover*, with a live preview, as in the CSS Loader theme's "Game Cover Shine Animation Color". Default is the same plain white as before.
+- The foil shine's colour is yours now: type a hex code under *Effects → Foil shine on hover*, as in the CSS Loader theme's "Game Cover Shine Animation Color", with six presets to hand, a live preview, and brightness and opacity sliders. Default is the same plain white as before.
 
 ### Fixed
 - **The disc's rim never drew, and its hub was the wrong size.** The rings are written as fractions of the disc's radius, but CSS measures a radial gradient to the farthest corner, which on a square is 1.41x that. Every ring sat ~41% too far out and the rim highlight at 96-98% fell outside the disc entirely. The rings now use `closest-side` and the hub matches a real CD (15 mm hole, 26 mm clamping ring on 120 mm).

@@ -218,10 +218,20 @@ export function hexToHsl(hex: string): { h: number; s: number; l: number } {
   return { h: Math.round((h + 360) % 360), s: Math.round(s * 100), l: Math.round(l * 100) };
 }
 
-/** The shine colour as an rgba() string, ready for a gradient stop. */
+/** Tidies up a typed colour: "abc", "#abc", "AABBCC" all become "#aabbcc". Null if it is not a colour. */
+export function normalizeHex(raw: string): string | null {
+  const t = String(raw || "").trim().replace(/^#/, "");
+  if (/^[0-9a-fA-F]{3}$/.test(t)) return ("#" + t[0] + t[0] + t[1] + t[1] + t[2] + t[2]).toLowerCase();
+  if (/^[0-9a-fA-F]{6}$/.test(t)) return ("#" + t).toLowerCase();
+  return null;
+}
+
+/** The shine colour as an rgba() string, ready for a gradient stop.
+ *  Brightness scales the colour at this point only, so the hex stays exactly what was typed. */
 export function shineRgba(s: Settings): string {
   const hex = HEX_OK.test(s.shineColor) ? s.shineColor : "#ffffff";
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const k = Math.max(0, Math.min(200, s.shineBright)) / 100;
+  const [r, g, b] = [1, 3, 5].map((i) => Math.round(Math.min(255, parseInt(hex.slice(i, i + 2), 16) * k)));
   return `rgba(${r},${g},${b},${(Math.max(0, Math.min(100, s.shineOpacity)) / 100).toFixed(3)})`;
 }
 
@@ -442,6 +452,7 @@ export interface Settings {
   shine: boolean;                        // light sweep when a game pops out
   shineColor: string;                    // colour of that sweep, "#rrggbb"
   shineOpacity: number;                  // how strong the sweep is, 0..100
+  shineBright: number;                   // brightens or dims that colour, 10..200 (100 = as typed)
   otherScreens: boolean;                 // also Home recent games and the game page
   homeBanner: boolean;                   // also the wide banner art (the game you played last on Home)
   sleeve: boolean;                       // rounded case with a clear plastic sleeve edge
@@ -465,7 +476,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
-  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
+  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
   customs: [], games: {}, collections: {},
 };
 
@@ -575,7 +586,8 @@ export function sanitize(x: any): Settings {
     safeMode: b(x.safeMode, false),
     checkedOnce: b(x.checkedOnce, false),
     shine: b(x.shine, DEFAULTS.shine),
-    shineColor: HEX_OK.test(String(x.shineColor)) ? String(x.shineColor).toLowerCase() : DEFAULTS.shineColor,
+    shineColor: normalizeHex(x.shineColor) || DEFAULTS.shineColor,
+    shineBright: Math.round(n(x.shineBright, 10, 200, DEFAULTS.shineBright)),
     shineOpacity: Math.round(n(x.shineOpacity, 0, 100, DEFAULTS.shineOpacity)),
     otherScreens: b(x.otherScreens, DEFAULTS.otherScreens),
     homeBanner: b(x.homeBanner, DEFAULTS.homeBanner),
