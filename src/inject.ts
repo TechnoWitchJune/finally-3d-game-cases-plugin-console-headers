@@ -13,10 +13,11 @@ let byKey = new Map<string, { n: string; m: number; l: number; sc: boolean }>();
 let byName = new Map<string, string | null>();
 let collOf = new Map<string, string[]>();
 let collNames = new Map<string, string>();
+let collSizes = new Map<string, number>();
 let current: Settings = sanitize({});
 
 function setData(d: PushedData | null): void {
-  byKey = new Map(); byName = new Map(); collOf = new Map(); collNames = new Map();
+  byKey = new Map(); byName = new Map(); collOf = new Map(); collNames = new Map(); collSizes = new Map();
   if (!d) return;
   (d.apps || []).forEach((a) => {
     byKey.set(a.k, { n: a.n, m: a.m || 0, l: a.l || 0, sc: a.sc === 1 });
@@ -25,6 +26,7 @@ function setData(d: PushedData | null): void {
   });
   (d.colls || []).forEach((c) => {
     collNames.set(c.id, c.n);
+    collSizes.set(c.id, (c.a || []).length);
     (c.a || []).forEach((k) => { const arr = collOf.get(k); if (arr) arr.push(c.id); else collOf.set(k, [c.id]); });
   });
 }
@@ -34,6 +36,7 @@ const prov: Provider = {
   appName: (k) => (byKey.get(k) || { n: "" }).n,
   collectionsOf: (k) => collOf.get(k) || [],
   collectionName: (id) => collNames.get(id) || "",
+  collectionSize: (id) => collSizes.get(id) || 0,
   resolveId: (cands) => {
     for (const c of cands) { const k = normId(c); if (k && byKey.has(k)) return k; }
     return null;

@@ -9,7 +9,8 @@
 
 ### Console overlays from SteamGridDB (new)
 - Paste a SteamGridDB image address in *Looks → Colours → Console overlays* and the frame is downloaded straight to the Deck; no Desktop Mode, no file copying. You can still drop pictures into the folder by hand.
-- Overlays are their own group at the top of every look list, so picking the right system for a **collection** is one press: every game in it gets that console's printed cover with its own art inside the window.
+- Overlays belong to a **collection**, not to the look system: press a collection and pick its console. Every game in it gets that console's printed cover with its own art inside the window. Only collections you actually set one on count, and if a game is in two of them the smaller collection wins, so a 40-game "PS3" beats a 300-game "Favourites" and never flips between restarts. Overlays set the old way are moved across for you.
+- The self-check counts how many covers really show their overlay. A cover Steam draws without a wrapper element has nowhere to put the frame and quietly falls back to its plain colour, which looked like the overlay only working on some games.
 - Frames no longer have to be 2:3. A frame whose shape doesn't match a cover keeps its own shape and is centred on a blacked-out background instead of being stretched; close shapes stretch as before.
 - Overlays can be removed from the panel, and any game or collection using one is cleaned up with it.
 - Only `https://…steamgriddb.com` addresses are accepted, the file type is checked from its first bytes (not its name), and the size is capped at 2 MB.

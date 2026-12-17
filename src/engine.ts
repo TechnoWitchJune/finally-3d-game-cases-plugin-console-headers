@@ -466,6 +466,7 @@ export interface Settings {
   customs: CustomColor[];                // your own colours
   games: Record<string, StyleId>;        // per-game look, key = app id
   collections: Record<string, StyleId>;  // per-collection look, key = collection id
+  collOverlays: Record<string, StyleId>; // per-collection console overlay, key = collection id, value = "tpl:<file>"
 }
 
 /** The settings the cases are drawn with: "less motion" switches off drifting, shine and leaning neighbours. */
@@ -477,7 +478,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
   spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
-  customs: [], games: {}, collections: {},
+  customs: [], games: {}, collections: {}, collOverlays: {},
 };
 
 const STORE_KEY = "sanso-3d-game-cases";
@@ -541,6 +542,28 @@ function cleanWears(m: any): Record<string, WearId> {
   return out;
 }
 
+/** Console overlays are a collection's own setting now, so they are no longer looks a game can be given. */
+function stripOverlays(m: Record<string, StyleId>): Record<string, StyleId> {
+  const out: Record<string, StyleId> = {};
+  for (const k of Object.keys(m)) if (m[k].indexOf(TPL_PREFIX) !== 0) out[k] = m[k];
+  return out;
+}
+
+/** Overlays used to be stored as a collection's look. Those are moved across, so nothing set up is lost. */
+function migrateOverlays(x: any): Record<string, StyleId> {
+  const out: Record<string, StyleId> = {};
+  const take = (m: any) => {
+    if (!m || typeof m !== "object") return;
+    for (const k of Object.keys(m)) {
+      const v = m[k];
+      if (typeof v === "string" && v.indexOf(TPL_PREFIX) === 0 && TPL_NAME_OK.test(v.slice(TPL_PREFIX.length))) out[k] = v;
+    }
+  };
+  take(x.collections);     // where they lived before
+  take(x.collOverlays);    // where they live now (wins)
+  return out;
+}
+
 export function sanitize(x: any): Settings {
   const n = (v: any, lo: number, hi: number, d: number) =>
     typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
@@ -600,8 +623,9 @@ export function sanitize(x: any): Settings {
     ejectAnim: b(x.ejectAnim, DEFAULTS.ejectAnim),
     lessMotion: x.lessMotion === "battery" || x.lessMotion === "always" ? x.lessMotion : "off",
     customs,
-    games: cleanMap(x.games, customs),
-    collections: cleanMap(x.collections, customs),
+    games: stripOverlays(cleanMap(x.games, customs)),
+    collections: stripOverlays(cleanMap(x.collections, customs)),
+    collOverlays: migrateOverlays(x),
   };
 }
 
@@ -636,6 +660,20 @@ export function guessStyle(collectionName: string, s?: Settings): StyleId | null
   if (/playstation|\bps\b/.test(n)) return "ps4";
   if (/game ?boy|\bgba\b|\bgbc\b|\bds\b|3ds|\bsnes\b|\bnes\b|retro|n64|atari/.test(n)) return "grey";
   return null;
+}
+
+/** The console overlay for a game: only collections you gave one to count, and when a game is in two of them
+ *  the smaller collection wins, so a 40-game "PS3" beats a 300-game "Favourites". No guessing from names. */
+export function overlayFor(s: Settings, collections: string[], collectionSize: (id: string) => number): StyleId | null {
+  let best: StyleId | null = null, bestN = Infinity, bestId = "";
+  for (const c of collections) {
+    const o = s.collOverlays[c];
+    if (!o || !TEMPLATES[o]) continue;
+    const n = collectionSize(c);
+    // the smallest wins; the collection id breaks a tie, so the same game never flips between restarts
+    if (n < bestN || (n === bestN && c < bestId)) { best = o; bestN = n; bestId = c; }
+  }
+  return best;
 }
 
 export function resolveStyle(
@@ -940,6 +978,8 @@ export interface Provider {
   artUrls?: (key: string) => string[];
   /** true for a non-Steam shortcut (emulator, launcher): Steam's own cover addresses do not exist for it */
   isShortcut?: (key: string) => boolean;
+  /** how many games are in a collection, for picking the most specific one (optional) */
+  collectionSize?: (id: string) => number;
 }
 
 // Cover test with no layout reads: portrait artwork (about 2:3, tolerant of 3:4) that is big enough for a capsule.
@@ -1237,7 +1277,9 @@ export interface Look { style: StyleId; pal: Pal; shapeId: ShapeId; shape: { dep
 // everything that decides how one game's case looks
 export function lookFor(s: Settings, prov: Provider, appid: string | null): Look {
   const colls = appid ? prov.collectionsOf(appid) : [];
-  const style = resolveStyle(s, appid, colls, prov.collectionName);
+  // a collection's console overlay comes first: it is the case front, so it replaces the coloured look
+  const size = prov.collectionSize || (() => 0);
+  const style = overlayFor(s, colls, size) || resolveStyle(s, appid, colls, prov.collectionName);
   const shapeId = shapeFor(s, style);
   const base = SHAPES[shapeId];
   // with the sleeve, real keepcase corners: rounder plastic, the jewel case stays sharp
@@ -2058,6 +2100,20 @@ export class Engine {
     let first: Tracked | null = null, firstBox: Tracked | null = null;
     this.watches.forEach((w) => w.tracked.forEach((tr) => { if (!first) first = tr; if (!firstBox && tr.mode === "box") firstBox = tr; }));
     if (this.watches.size > 0 && firstBox === null && t.covers > 0) L("warn", "Full 3D boxes", "covers are in simple mode (no wrapper element); the spine and top are not drawn");
+    // an overlay needs a layer over the cover, and a cover in simple mode has nowhere to put one: it silently
+    // falls back to the frame's plain colour, which looks like the overlay "not matching" on some games only
+    let tplWant = 0, tplCant = 0;
+    this.watches.forEach((w) => w.tracked.forEach((tr) => {
+      const st = tr.target.getAttribute("data-sanso-style") || "";
+      if (st.indexOf(TPL_PREFIX) !== 0) return;
+      tplWant++;
+      if (tr.mode !== "box") tplCant++;
+    }));
+    if (tplWant > 0) {
+      L(tplCant === 0 ? "ok" : "warn", "Console overlays drawn",
+        tplCant === 0 ? `${tplWant} cover(s) show their overlay`
+          : `${tplWant - tplCant} of ${tplWant} show their overlay; ${tplCant} cannot (those covers have no wrapper element, so they fall back to the frame's plain colour)`);
+    }
     let focBox: HTMLElement | null = null;
     this.watches.forEach((w) => { if (!focBox) { try { focBox = w.doc.querySelector(".gpfocus [data-sanso-case='box'], :focus [data-sanso-case='box'], [data-sanso-case='box'].gpfocus, [data-sanso-pop]:focus [data-sanso-case='box']"); } catch (e) { focBox = null; } } });
     if (firstBox && !focBox) L("skip", "Full 3D boxes", "move onto a game with the controller, then run the check again");

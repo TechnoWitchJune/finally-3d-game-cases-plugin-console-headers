@@ -127,6 +127,7 @@ const provider: Provider = {
   appName,
   collectionsOf: (key) => collections().byApp.get(key) || [],
   collectionName: (id) => collections().names.get(id) || "",
+  collectionSize: (id) => { const c = collections().list.filter((x) => x.id === id)[0]; return c ? c.apps.length : 0; },
   resolveId: (cands) => {
     let ix = buildIndex();
     for (let pass = 0; pass < 2; pass++) {
@@ -355,10 +356,12 @@ async function deleteTemplateNow(name: string): Promise<string> {
   const r = await be(() => cDelTpl(name), 10000);
   if (!r || !r.ok) return (r && r.error) || "Could not remove that frame.";
   const key = "tpl:" + name;
-  const games = { ...current.games }, colls = { ...current.collections };
-  Object.keys(games).forEach((k) => { if (games[k] === key) delete games[k]; });
-  Object.keys(colls).forEach((k) => { if (colls[k] === key) delete colls[k]; });
-  commit({ ...current, games, collections: colls, color: current.color === key ? "black" : current.color });
+  const ov = { ...current.collOverlays };
+  Object.keys(ov).forEach((k) => { if (ov[k] === key) delete ov[k]; });
+  const shapes = { ...current.tplShapes }, carts = { ...current.tplCarts }, mini = { ...current.miniDisc };
+  delete shapes[key]; delete carts[key]; delete mini[key];
+  commit({ ...current, collOverlays: ov, tplShapes: shapes, tplCarts: carts, miniDisc: mini,
+    color: current.color === key ? "black" : current.color });
   await loadTemplatesNow();
   return `Removed "${name}".`;
 }
@@ -653,7 +656,7 @@ function useSettings(): Settings {
 
 type Target = { kind: "game" | "coll" | "default" | "bulk"; id: string; name: string; ids?: string[] };
 
-function Picker(props: { s: Settings; target: Target; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
+function Picker(props: { s: Settings; target: Target; overlay?: StyleId; onOverlay: (id: StyleId | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
   const { s, target } = props;
   const colours: StyleId[] = [...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id)];
   const frames: StyleId[] = templateIds();
@@ -668,19 +671,30 @@ function Picker(props: { s: Settings; target: Target; onPick: (id: StyleId | nul
     <div>
       <h2>Look for: {target.name}</h2>
       <DialogButton style={{ marginBottom: 10 }} onClick={props.onBack}>Back</DialogButton>
-      <h2>System overlay</h2>
-      {frames.length > 0 ? (
+      {target.kind === "coll" && (
         <div>
-          <div className="c3d-hint">
-            A printed console cover{target.kind === "coll" ? " for every game in this collection" : ""}: the game's own art
-            is placed inside the frame's window. Add more under Colours &rarr; Console overlays.
-          </div>
-          <div className="c3d-grid">{frames.map(button)}</div>
-        </div>
-      ) : (
-        <div className="c3d-hint">
-          No console overlays yet. Go to the <b>Colours</b> tab &rarr; <b>Console overlays</b> and paste a
-          steamgriddb.com link, then come back here and the frames will be listed.
+          <h2>Console overlay</h2>
+          {frames.length > 0 ? (
+            <div>
+              <div className="c3d-hint">
+                A printed console cover for every game in this collection: the game's own art goes inside the frame's
+                window. It replaces the colours below. Add more under Colours &rarr; Console overlays.
+              </div>
+              <div className="c3d-grid">
+                <DialogButton className={!props.overlay ? "on" : ""} onClick={() => props.onOverlay(null)}>None</DialogButton>
+                {frames.map((id) => (
+                  <DialogButton key={id} className={props.overlay === id ? "on" : ""} onClick={() => props.onOverlay(id)}>
+                    <Swatch s={s} id={id} /><span className="nm">{styleLabel(s, id)}</span>
+                  </DialogButton>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="c3d-hint">
+              No console overlays yet. Go to the <b>Colours</b> tab &rarr; <b>Console overlays</b> and paste a
+              steamgriddb.com link, then come back here and the frames will be listed.
+            </div>
+          )}
         </div>
       )}
       <h2>Plain colours</h2>
@@ -770,6 +784,12 @@ function CasesPage() {
     }
     setTarget(null);
   };
+  const setOverlay = (id: StyleId | null) => {
+    if (!target || target.kind !== "coll") return;
+    const collOverlays = { ...s.collOverlays };
+    if (id) collOverlays[target.id] = id; else delete collOverlays[target.id];
+    commit({ ...s, collOverlays });
+  };
   const setWear = (w: WearId | null) => {
     if (!target || target.kind === "default") return;
     if (target.kind === "coll") {
@@ -793,7 +813,8 @@ function CasesPage() {
   if (target) {
     return (
       <div className="c3d-page"><style>{CSS}</style>
-        <Picker s={s} target={target} onPick={pick} onWear={setWear} onBack={() => setTarget(null)} />
+        <Picker s={s} target={target} overlay={target.kind === "coll" ? s.collOverlays[target.id] : undefined}
+          onOverlay={setOverlay} onPick={pick} onWear={setWear} onBack={() => setTarget(null)} />
       </div>
     );
   }
@@ -850,9 +871,13 @@ function CasesPage() {
             const wear = s.wears[c.id];
             return (
               <DialogButton key={c.id} className="c3d-row" onClick={() => setTarget({ kind: "coll", id: c.id, name: c.name })}>
-                <Swatch s={s} id={own || guess || s.color} />
+                <Swatch s={s} id={s.collOverlays[c.id] || own || guess || s.color} />
                 <span className="nm">{c.name} ({c.apps.length})</span>
-                <span className="st">{own ? styleLabel(s, own) : guess ? `Auto: ${styleLabel(s, guess)}` : "Default"}{wear ? ` - ${WEAR_LABELS[wear]}` : ""}</span>
+                <span className="st">
+                  {s.collOverlays[c.id] ? `Overlay: ${styleLabel(s, s.collOverlays[c.id])}`
+                    : own ? styleLabel(s, own) : guess ? `Auto: ${styleLabel(s, guess)}` : "Default"}
+                  {wear ? ` - ${WEAR_LABELS[wear]}` : ""}
+                </span>
               </DialogButton>
             );
           })}
@@ -1299,7 +1324,7 @@ function Content() {
           <ButtonItem layout="below" onClick={() => commit({ ...DEFAULTS, customs: s.customs, games: s.games, collections: s.collections, wears: s.wears, gameWears: s.gameWears, names: s.names, checkedOnce: s.checkedOnce, fallback: s.fallback, color: s.color, wear: s.wear })}>Reset shape and effect settings</ButtonItem>
         </PanelSectionRow>
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => commit({ ...s, games: {}, collections: {}, wears: {}, gameWears: {} })}>Clear all game and collection looks</ButtonItem>
+          <ButtonItem layout="below" onClick={() => commit({ ...s, games: {}, collections: {}, collOverlays: {}, wears: {}, gameWears: {} })}>Clear all game and collection looks</ButtonItem>
         </PanelSectionRow>
         {info.length > 0 && <PanelSectionRow><div className="c3d-note">{info.join("\n")}</div></PanelSectionRow>}
       </PanelSection>
