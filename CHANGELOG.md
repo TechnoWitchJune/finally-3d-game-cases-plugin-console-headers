@@ -13,6 +13,7 @@
 - The self-check counts how many covers really show their overlay. A cover Steam draws without a wrapper element has nowhere to put the frame and quietly falls back to its plain colour, which looked like the overlay only working on some games.
 - **A console takes two frames**: a tall one for the normal covers and a wide one for Home's banner art. Give both the same name and they pair up; which slot a frame lands in is decided by the picture's own shape, so a file dropped into the folder by hand lands right either way. A console with only one frame still works, and that frame is fitted to the other shape rather than stretched.
 - Case shape, cartridge and small-disc settings belong to the console, so its two frames always agree.
+- **A default console overlay**, under Colours, for every game no collection overlay and no look of its own covers. A game's or collection's own look still wins over it, so it behaves like the default colour it stands in for.
 - Overlays can be removed from the panel, and any game or collection using one is cleaned up with it.
 - Only `https://…steamgriddb.com` addresses are accepted, the file type is checked from its first bytes (not its name), and the size is capped at 2 MB.
 

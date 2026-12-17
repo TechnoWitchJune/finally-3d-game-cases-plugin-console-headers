@@ -509,6 +509,7 @@ export interface Settings {
   games: Record<string, StyleId>;        // per-game look, key = app id
   collections: Record<string, StyleId>;  // per-collection look, key = collection id
   collOverlays: Record<string, string>;  // per-collection console overlay, key = collection id, value = the console name
+  defaultOverlay: string;                // console overlay for every game no collection or look covers ("" = none)
 }
 
 /** The settings the cases are drawn with: "less motion" switches off drifting, shine and leaning neighbours. */
@@ -520,7 +521,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
   spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
-  customs: [], games: {}, collections: {}, collOverlays: {},
+  customs: [], games: {}, collections: {}, collOverlays: {}, defaultOverlay: "",
 };
 
 const STORE_KEY = "sanso-3d-game-cases";
@@ -680,6 +681,7 @@ export function sanitize(x: any): Settings {
     games: stripOverlays(cleanMap(x.games, customs)),
     collections: stripOverlays(cleanMap(x.collections, customs)),
     collOverlays: migrateOverlays(x),
+    defaultOverlay: cleanBase(x.defaultOverlay),
   };
 }
 
@@ -730,9 +732,10 @@ export function overlayFor(s: Settings, collections: string[], collectionSize: (
   return best;
 }
 
-export function resolveStyle(
+/** The look a game was actually given, or null when nothing more specific than the default covers it. */
+export function resolveStyleOrNull(
   s: Settings, appid: string | null, collections: string[], collectionName: (id: string) => string,
-): StyleId {
+): StyleId | null {
   if (appid && s.games[appid]) return s.games[appid];
   for (const c of collections) if (s.collections[c]) return s.collections[c];
   if (s.autoGuess) {
@@ -741,7 +744,13 @@ export function resolveStyle(
       if (g) return g;
     }
   }
-  return s.color;
+  return null;
+}
+
+export function resolveStyle(
+  s: Settings, appid: string | null, collections: string[], collectionName: (id: string) => string,
+): StyleId {
+  return resolveStyleOrNull(s, appid, collections, collectionName) || s.color;
 }
 
 /** True for a built-in look, a custom colour or a frame id; false for a console overlay's name. */
@@ -1342,8 +1351,12 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?
   // a collection's console overlay comes first: it is the case front, so it replaces the coloured look.
   // Banner art takes the console's wide frame, a normal cover its tall one.
   const size = prov.collectionSize || (() => 0);
-  const console_ = overlayFor(s, colls, size);
-  const style = (console_ && overlayFrame(console_, !!wide)) || resolveStyle(s, appid, colls, prov.collectionName);
+  // A collection's console wins outright. Failing that comes the look a game was given, and only when nothing
+  // covers it at all does the default console overlay stand in for the default colour.
+  const collConsole = overlayFor(s, colls, size);
+  const given = collConsole ? null : resolveStyleOrNull(s, appid, colls, prov.collectionName);
+  const console_ = collConsole || (given ? null : (overlayFrame(s.defaultOverlay, !!wide) ? s.defaultOverlay : null));
+  const style = (console_ && overlayFrame(console_, !!wide)) || given || s.color;
   // the case shape and what goes in the slot belong to the console, not to one of its two frames
   const key = console_ || style;
   const shapeId = shapeFor(s, key);

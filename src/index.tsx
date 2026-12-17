@@ -896,6 +896,25 @@ function CasesPage() {
           <DialogButton className="c3d-row" onClick={() => setTarget({ kind: "default", id: "", name: "Default (all other games)" })}>
             <Swatch s={s} id={s.color} /><span className="nm">Default look</span><span className="st">{styleLabel(s, s.color)}</span>
           </DialogButton>
+          <div className="c3d-hint" style={{ margin: "10px 0 6px 0" }}>
+            Default console overlay: used for every game that no collection overlay and no look of its own covers.
+            A game's or collection's own look still wins over it.
+          </div>
+          <div className="c3d-grid">
+            <DialogButton className={!s.defaultOverlay ? "on" : ""} onClick={() => commit({ ...s, defaultOverlay: "" })}>
+              None (plain colour)
+            </DialogButton>
+            {overlaySets().map((st: OverlaySet) => (
+              <DialogButton key={st.base} className={s.defaultOverlay === st.base ? "on" : ""}
+                onClick={() => commit({ ...s, defaultOverlay: st.base })}>
+                <Swatch s={s} id={(st.portrait || st.wide) as StyleId} />
+                <span className="nm">{st.base}</span>
+              </DialogButton>
+            ))}
+          </div>
+          {overlaySets().length === 0 && (
+            <div className="c3d-hint">No console overlays yet. Add one under Console overlays below.</div>
+          )}
           <DialogButton className="c3d-row" onClick={() => commit({ ...s, wear: WEAR_IDS[(WEAR_IDS.indexOf(s.wear) + 1) % WEAR_IDS.length] })}>
             <span className="nm">Default wear (press to change)</span><span className="st">{WEAR_LABELS[s.wear]}</span>
           </DialogButton>
