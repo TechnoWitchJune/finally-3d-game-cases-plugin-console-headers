@@ -139,16 +139,21 @@ export function cartFor(s: Settings, styleId: string): CartId {
   return cartForOrNull(s, styleId) || s.cart;
 }
 
-/** A collection's own cartridge, the smallest collection winning, as with overlays. */
-export function collCartFor(s: Settings, collections: string[], collectionSize: (id: string) => number): CartId | null {
-  let best: CartId | null = null, bestN = Infinity, bestId = "";
+/** A per-collection setting for a game, the smallest collection winning and the id breaking a tie, as with
+ *  overlays, so a game in both "GBA" and "Favourites" takes the setting from "GBA" and never flips. */
+export function collPick<T>(map: Record<string, T>, collections: string[], collectionSize: (id: string) => number, ok: (v: T) => boolean): T | null {
+  let best: T | null = null, bestN = Infinity, bestId = "";
   for (const c of collections) {
-    const v = s.collCarts[c];
-    if (!v || CART_IDS.indexOf(v) < 0) continue;
+    const v = map[c];
+    if (v === undefined || !ok(v)) continue;
     const n = collectionSize(c);
     if (n < bestN || (n === bestN && c < bestId)) { best = v; bestN = n; bestId = c; }
   }
   return best;
+}
+
+export function collCartFor(s: Settings, collections: string[], collectionSize: (id: string) => number): CartId | null {
+  return collPick(s.collCarts, collections, collectionSize, (v) => CART_IDS.indexOf(v) >= 0);
 }
 
 /** Consoles whose disc is the small 80 mm kind. */
@@ -525,6 +530,7 @@ export interface Settings {
   collections: Record<string, StyleId>;  // per-collection look, key = collection id
   collOverlays: Record<string, string>;  // per-collection console overlay, key = collection id, value = the console name
   collCarts: Record<string, CartId>;     // per-collection cartridge, key = collection id
+  collShapes: Record<string, ShapeId>;   // per-collection case shape, key = collection id
   defaultOverlay: string;                // console overlay for every game no collection or look covers ("" = none)
 }
 
@@ -537,7 +543,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
   spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, tplColors: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
-  customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, defaultOverlay: "",
+  customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, collShapes: {}, defaultOverlay: "",
 };
 
 const STORE_KEY = "sanso-3d-game-cases";
@@ -671,7 +677,7 @@ export function sanitize(x: any): Settings {
     idleTilt: 0, // covers you are not on stay flat
     autoGuess: b(x.autoGuess, DEFAULTS.autoGuess),
     names: cleanNames(x.names),
-    shape: SHAPE_IDS.indexOf(x.shape) >= 0 ? x.shape : "auto",
+    shape: "auto", // the one global shape was removed; shapes come from a collection, its console or the look
     tplShapes: cleanTplShapes(x.tplShapes),
     tplColors: cleanTplMap<StyleId>(x.tplColors, (v) => validId(fixId(v), customs) && String(v).indexOf(TPL_PREFIX) !== 0),
     cart: CART_IDS.indexOf(x.cart) >= 0 ? x.cart : DEFAULTS.cart,
@@ -707,6 +713,7 @@ export function sanitize(x: any): Settings {
     collOverlays: migrateOverlays(x),
     defaultOverlay: cleanBase(x.defaultOverlay),
     collCarts: cleanIdMap<CartId>(x.collCarts, (v) => CART_IDS.indexOf(v) >= 0),
+    collShapes: cleanIdMap<ShapeId>(x.collShapes, (v) => SHAPE_IDS.indexOf(v) >= 0),
   };
 }
 
@@ -909,7 +916,10 @@ export function buildCss(s: Settings): string {
     ${sleeveCss}
     linear-gradient(90deg, rgba(0,0,0,.42) 0, rgba(255,255,255,.22) ${x(1.5)}, rgba(0,0,0,.16) ${x(3.2)}, rgba(0,0,0,0) ${x(7.5)})`;
   };
-  const idleShadow = s.shadow ? `box-shadow: 4px 6px 9px rgba(0,0,0,.45) !important;` : "";
+  // The visible side of the case at rest, in the look's own dark colour, with the drop shadow behind it. Only at
+  // rest: once the case turns out, the real 3D spine face draws the side and a second one here would double it.
+  const sideIdle = `calc(var(--c3d-d, ${d}px) * -.3) 0 0 0 var(--c3d-b)`;
+  const idleShadow = `box-shadow: ${sideIdle}${s.shadow ? ", 4px 6px 9px rgba(0,0,0,.45)" : ""} !important;`;
   const popShadow = s.shadow
     ? `box-shadow: ${Math.round(d * 1.1)}px ${Math.round(d * 1.5)}px 28px rgba(0,0,0,.65), ${Math.round(d * 0.3)}px ${Math.round(d * 0.4)}px 8px rgba(0,0,0,.4) !important;`
     : "";
@@ -1391,14 +1401,15 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?
   const style = (console_ && overlayFrame(console_, !!wide)) || given || s.color;
   // the case shape and what goes in the slot belong to the console, not to one of its two frames
   const key = console_ || style;
-  const shapeId = shapeFor(s, key);
+  // a collection's own shape beats the console's and the look's
+  const shapeId = collPick(s.collShapes, colls, size, (v) => SHAPE_IDS.indexOf(v) >= 0) || shapeFor(s, key);
   const base = SHAPES[shapeId];
   // with the sleeve, real keepcase corners: rounder plastic, the jewel case stays sharp
   const shape = s.sleeve ? { ...base, radius: SLEEVE_R[shapeId] } : base;
   const info = s.playWear && appid ? prov.playInfo(appid) : null;
   // the case body's colour: what the console was given, otherwise the colour read off its frame
   const palStyle = (console_ && s.tplColors[console_]) || style;
-  return { style, pal: paletteFor(s, palStyle), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
+  return { style, pal: paletteFor(s, palStyle), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
 }
 
 /** A collection called "GBA" used to get the default card: the look it resolves to is "grey", which says nothing
@@ -1674,7 +1685,9 @@ class DocWatch {
     const lk = lookFor(s, prov, tr.appid, wide);
     if (wide !== hadWide) { if (wide) tr.target.setAttribute("data-sanso-wide", "1"); else tr.target.removeAttribute("data-sanso-wide"); }
     // thickness follows the cover's size, so it looks the same on a small and on a big cover
-    if (tr.w && tr.w > 40) lk.depthPx = Math.max(4, Math.round(tr.w * 0.0075 * s.depth * lk.shape.depth));
+    // Case thickness is the one setting that applies to everything: the shape no longer thins or fattens it.
+    // It still follows the cover's size, so a case looks the same thickness on a small and a large cover.
+    if (tr.w && tr.w > 40) lk.depthPx = Math.max(4, Math.round(tr.w * 0.0075 * s.depth));
     const sig = [lk.style, lk.pal.a, lk.pal.b, lk.pal.band, lk.depthPx, lk.shape.radius, lk.shape.rim, lk.wear].join("|");
     if (tr.sig !== sig) {
       setVars(tr.target, lk.pal, lk.style, lk.depthPx, lk.shape.radius, lk.shape.rim, lk.wear); tr.sig = sig;

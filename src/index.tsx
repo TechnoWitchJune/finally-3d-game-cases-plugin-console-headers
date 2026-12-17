@@ -664,7 +664,7 @@ function useSettings(): Settings {
 
 type Target = { kind: "game" | "coll" | "default" | "bulk"; id: string; name: string; ids?: string[] };
 
-function Picker(props: { s: Settings; target: Target; overlay?: string; onOverlay: (base: string | null) => void; collCart?: CartId; onCart: (c: CartId | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
+function Picker(props: { s: Settings; target: Target; overlay?: string; onOverlay: (base: string | null) => void; collCart?: CartId; onCart: (c: CartId | null) => void; collShape?: ShapeId; onShape: (sh: ShapeId | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
   const { s, target } = props;
   const colours: StyleId[] = [...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id)];
   const sets = overlaySets();
@@ -712,6 +712,18 @@ function Picker(props: { s: Settings; target: Target; overlay?: string; onOverla
       )}
       {target.kind === "coll" && (
         <div>
+          <h2>Case shape</h2>
+          <div className="c3d-hint">
+            Automatic takes it from this collection's console overlay, or from the look its name guesses.
+          </div>
+          <div className="c3d-seg">
+            {(["auto", ...SHAPE_IDS] as (ShapeId | "auto")[]).map((sh) => (
+              <DialogButton key={sh} className={(props.collShape || "auto") === sh ? "on" : ""}
+                onClick={() => props.onShape(sh === "auto" ? null : sh as ShapeId)}>
+                {SHAPE_LABELS[sh]}
+              </DialogButton>
+            ))}
+          </div>
           <h2>Cartridge</h2>
           <div className="c3d-hint">
             Which cartridge the launch animation puts into the slot for this collection, when its case is a cartridge.
@@ -821,6 +833,12 @@ function CasesPage() {
     if (id) collOverlays[target.id] = id; else delete collOverlays[target.id];
     commit({ ...s, collOverlays });
   };
+  const setCollShape = (sh: ShapeId | null) => {
+    if (!target || target.kind !== "coll") return;
+    const collShapes = { ...s.collShapes };
+    if (sh) collShapes[target.id] = sh; else delete collShapes[target.id];
+    commit({ ...s, collShapes });
+  };
   const setCollCart = (c: CartId | null) => {
     if (!target || target.kind !== "coll") return;
     const collCarts = { ...s.collCarts };
@@ -852,6 +870,7 @@ function CasesPage() {
       <div className="c3d-page"><style>{CSS}</style>
         <Picker s={s} target={target} overlay={target.kind === "coll" ? s.collOverlays[target.id] : undefined}
           collCart={target.kind === "coll" ? s.collCarts[target.id] : undefined} onCart={setCollCart}
+          collShape={target.kind === "coll" ? s.collShapes[target.id] : undefined} onShape={setCollShape}
           onOverlay={setOverlay} onPick={pick} onWear={setWear} onBack={() => setTarget(null)} />
       </div>
     );
@@ -914,6 +933,7 @@ function CasesPage() {
                 <span className="st">
                   {s.collOverlays[c.id] ? `Overlay: ${styleLabel(s, s.collOverlays[c.id])}`
                     : own ? styleLabel(s, own) : guess ? `Auto: ${styleLabel(s, guess)}` : "Default"}
+                  {s.collShapes[c.id] ? ` - ${SHAPE_LABELS[s.collShapes[c.id]]}` : ""}
                   {wear ? ` - ${WEAR_LABELS[wear]}` : ""}
                 </span>
               </DialogButton>
@@ -1058,37 +1078,28 @@ function CasesPage() {
                     </DialogButton>
                   ))}
                 </div>
-                {real === "cartridge" ? (
-                  <div>
-                    <div className="c3d-hint" style={{ margin: "8px 0 6px 0" }}>
-                      Which cartridge goes into the slot.
-                      {!s.tplCarts[base] || s.tplCarts[base] === "auto" ? ` Automatic: ${CART_LABELS[cartFor(s, base)]}.` : ""}
-                    </div>
-                    <div className="c3d-seg3">
-                      {(["auto", ...CART_IDS] as (CartId | "auto")[]).map((ck) => (
-                        <DialogButton key={ck} className={(s.tplCarts[base] || "auto") === ck ? "on" : ""}
-                          onClick={() => commit({ ...s, tplCarts: { ...s.tplCarts, [base]: ck } })}>
-                          {CART_LABELS[ck]}
-                        </DialogButton>
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ marginTop: 8 }}>
-                    <ToggleField label="Small disc (GameCube)" description="An 80 mm disc in a smaller well, instead of a full-size 120 mm one"
-                      checked={miniDiscFor(s, base)}
-                      onChange={(v: boolean) => commit({ ...s, miniDisc: { ...s.miniDisc, [base]: v } })} />
-                  </div>
-                )}
+                <div className="c3d-hint" style={{ margin: "8px 0 6px 0" }}>
+                  Which cartridge goes into the slot{real === "cartridge" ? "" : " (used only if this console's case is a cartridge)"}.
+                  {!s.tplCarts[base] || s.tplCarts[base] === "auto" ? ` Automatic: ${CART_LABELS[cartFor(s, base)]}.` : ""}
+                </div>
+                <div className="c3d-seg3">
+                  {(["auto", ...CART_IDS] as (CartId | "auto")[]).map((ck) => (
+                    <DialogButton key={ck} className={(s.tplCarts[base] || "auto") === ck ? "on" : ""}
+                      onClick={() => commit({ ...s, tplCarts: { ...s.tplCarts, [base]: ck } })}>
+                      {CART_LABELS[ck]}
+                    </DialogButton>
+                  ))}
+                </div>
+                <div style={{ marginTop: 8 }}>
+                  <ToggleField label="Small disc (GameCube)"
+                    description={"An 80 mm disc in a smaller well, instead of a full-size 120 mm one" + (real === "cartridge" ? " (used only if this console's case is not a cartridge)" : "")}
+                    checked={miniDiscFor(s, base)}
+                    onChange={(v: boolean) => commit({ ...s, miniDisc: { ...s.miniDisc, [base]: v } })} />
+                </div>
               </div>
             );
           })}
-          {s.shape !== "auto" && (
-            <div className="c3d-hint">
-              Note: <b>Case shape</b> in the main panel is set to {SHAPE_LABELS[s.shape]}, which overrides all of these.
-              Set it back to Auto for the shapes above to take effect.
-            </div>
-          )}
+
           <h2>My colours</h2>
           <div className="c3d-hint">Make your own: pick a colour, how strong it is and how light or dark, and a case shape. Then choose it for a game, collection or as the default.</div>
           {s.customs.map((c) => <CustomEditor key={c.id} s={s} c={c} />)}
@@ -1248,10 +1259,8 @@ function Content() {
       </PanelSection>
       <PanelSection title="Case shape">
         <PanelSectionRow>
-          <div className="c3d-seg">
-            {(["auto", ...SHAPE_IDS] as (ShapeId | "auto")[]).map((sh) => (
-              <DialogButton key={sh} className={s.shape === sh ? "on" : ""} onClick={() => change({ shape: sh })}>{SHAPE_LABELS[sh]}</DialogButton>
-            ))}
+          <div className="c3d-hint" style={{ margin: "0 0 4px 0" }}>
+            Case shape is set per collection, and per console under Looks &rarr; Console overlays.
           </div>
         </PanelSectionRow>
         <PanelSectionRow>
@@ -1270,7 +1279,7 @@ function Content() {
           </div>
         </PanelSectionRow>
         <PanelSectionRow>
-          <SliderField label="Case thickness" value={s.depth} min={6} max={30} step={1} showValue onChange={(v: number) => change({ depth: v })} />
+          <SliderField label="Case thickness (all cases)" value={s.depth} min={6} max={30} step={1} showValue onChange={(v: number) => change({ depth: v })} />
         </PanelSectionRow>
         <PanelSectionRow>
           <SliderField label="Tilt of the game you are on" value={s.angle} min={0} max={40} step={1} showValue onChange={(v: number) => change({ angle: v })} />
