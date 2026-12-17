@@ -127,7 +127,7 @@ export function shineRgba(s: Settings): string {
 // ---------- templates (frame pictures, e.g. the SteamGridDB console templates) ----------
 // A template is a 2:3 picture of a case front (border, logo bar) with a dark, empty window. The game's cover art is shown
 // inside the window and the frame is drawn over it. They come from a folder (see main.py) and are registered here.
-export interface TemplateInfo { id: string; name: string; url: string; win: { l: number; t: number; r: number; b: number }; pal: Pal; ar: number }
+export interface TemplateInfo { id: string; name: string; url: string; win: { l: number; t: number; r: number; b: number }; pal: Pal; ar: number; baked: boolean }
 export interface TemplateIn { name: string; url: string; win?: number[] | null }
 export const TEMPLATES: Record<string, TemplateInfo> = {};
 export const TPL_PREFIX = "tpl:";
@@ -192,6 +192,30 @@ export function analyzeTemplate(img: HTMLImageElement, win?: number[] | null): {
   return { win: w, pal: { a: mix(0.18), b: mix(-0.55), band: "rgba(0,0,0,0)", text: L > 140 ? "#111111" : "#ffffff", line: L > 140 ? "rgba(0,0,0,.2)" : "rgba(255,255,255,.28)" } };
 }
 
+const BAKE_W = 512; // frames are drawn at cover size; anything bigger is only decode and rasterise cost
+
+/** Shrinks a frame and cuts its window out for real, once, when it is loaded.
+ *  Runtime then needs no clip-path and no full-size picture: two plain background images per cover.
+ *  Returns null if the browser will not let us read the canvas back, and the frame is used as it came. */
+function bakeFrame(img: HTMLImageElement, win: TemplateInfo["win"]): string | null {
+  try {
+    const doc = img.ownerDocument;
+    const w = Math.min(BAKE_W, img.naturalWidth) || BAKE_W;
+    const h = Math.max(1, Math.round(w * (img.naturalHeight / img.naturalWidth)));
+    const c = doc.createElement("canvas"); c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.drawImage(img, 0, 0, w, h);
+    // the hole is a hair smaller than the window, so no seam of the frame is left showing around the art
+    const e = 0.004;
+    g.globalCompositeOperation = "destination-out";
+    g.fillStyle = "#000";
+    g.fillRect((win.l + e) * w, (win.t + e) * h, (1 - win.l - win.r - 2 * e) * w, (1 - win.t - win.b - 2 * e) * h);
+    const out = c.toDataURL("image/png");
+    return out && out.indexOf("data:image/") === 0 ? out : null;
+  } catch (err) { return null; }
+}
+
 export function registerTemplates(list: TemplateInfo[]): void {
   Object.keys(TEMPLATES).forEach((k) => delete TEMPLATES[k]);
   list.forEach((t) => { TEMPLATES[t.id] = t; });
@@ -209,7 +233,8 @@ export function loadTemplates(doc: Document, items: TemplateIn[]): Promise<Templ
         const a = analyzeTemplate(im, it.win);
         // the frame's own shape, so a 2:3 console frame is not stretched across a wide cover (see syncTemplate)
         const ar = im.naturalWidth / im.naturalHeight;
-        resolve({ id: tplId(it.name), name: it.name, url: it.url, win: a.win, pal: a.pal, ar: isFinite(ar) && ar > 0 ? ar : 2 / 3 });
+        const baked = bakeFrame(im, a.win);
+        resolve({ id: tplId(it.name), name: it.name, url: baked || it.url, win: a.win, pal: a.pal, ar: isFinite(ar) && ar > 0 ? ar : 2 / 3, baked: !!baked });
       } catch (e) { resolve(null); }
     };
     im.onerror = () => resolve(null);
@@ -224,11 +249,19 @@ function tplCss(): string {
   const pc = (v: number) => `${(v * 100).toFixed(2)}%`;
   const rules = ids.map((id) => {
     const t = TEMPLATES[id], w = t.win, q = JSON.stringify(id);
-    // the hole in the frame is a hair smaller than the window and the art a hair bigger, so no seam shows between them
-    const e = 0.004, ax = (v: number) => Math.max(0, v - 0.008);
+    // the art sits a hair outside the window, so no seam of the frame shows around it
+    const ax = (v: number) => Math.max(0, v - 0.008);
+    // A frame whose window was cut out when it loaded needs no clipping. Falling back to a clip-path means one
+    // polygon with the outer edge and the window joined by a zero-width slit, and that slit antialiases into a
+    // visible bar across the cover, so it is only used when the cut-out could not be made.
+    const e = 0.004;
     const hole = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${pc(w.l + e)} ${pc(w.t + e)}, ${pc(w.l + e)} ${pc(1 - w.b - e)}, ${pc(1 - w.r - e)} ${pc(1 - w.b - e)}, ${pc(1 - w.r - e)} ${pc(w.t + e)}, ${pc(w.l + e)} ${pc(w.t + e)})`;
-    return `[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }
-[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="frame"] { background-image: url(${JSON.stringify(t.url)}); -webkit-clip-path: ${hole}; clip-path: ${hole}; }`;
+    const clip = t.baked ? "" : ` -webkit-clip-path: ${hole}; clip-path: ${hole};`;
+    // Only the window insets and (rarely) the clip live here. The frame picture itself is a data address of a few
+    // hundred kB; putting it in the sheet meant every restyle rewrote and reparsed all of it, which is what made
+    // scrolling stutter. It is set on the element once instead, in syncTemplate.
+    return `[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="art"] { left: ${pc(ax(w.l))}; top: ${pc(ax(w.t))}; right: ${pc(ax(w.r))}; bottom: ${pc(ax(w.b))}; }${clip ? `
+[data-sanso-style=${q}] > [data-sanso-tpl] > [data-t="fit"] > [data-t="frame"] {${clip} }` : ""}`;
   }).join("\n");
   return `
 /* template frames: the game's art in the window, the frame picture over it.
@@ -780,12 +813,19 @@ export function isWideCover(img: HTMLImageElement): boolean {
   const w = img.naturalWidth, h = img.naturalHeight;
   if (!w || !h || w < 220 || w > 1400) return false;
   const r = h / w;
-  return r >= 0.4 && r <= 0.6;
+  if (r < 0.4 || r > 0.6) return false;
+  // a game's logo is wide too, and it is not a cover: turning it into a case made it pop out of the game page
+  return !/logo/i.test(img.currentSrc || img.src || "");
 }
 
-/** Is this picture one the plugin turns into a case? Banner art only when that option is on. */
-export function isCover(img: HTMLImageElement, s: Settings): boolean {
-  return isPortraitCover(img) || (s.homeBanner && isWideCover(img));
+/** Only Home shows a game as wide banner art; a wide picture anywhere else is a logo, hero or screenshot. */
+export function wideAllowed(doc: Document, s: Settings): boolean {
+  return s.homeBanner && /\/library\/home\b/.test(screenPath(doc));
+}
+
+/** Is this picture one the plugin turns into a case? Banner art only on Home, and only when that option is on. */
+export function isCover(img: HTMLImageElement, s: Settings, wideOk?: boolean): boolean {
+  return isPortraitCover(img) || (!!wideOk && s.homeBanner && isWideCover(img));
 }
 
 export type IdSource = "src" | "fiber" | "name" | "raw" | "none";
@@ -1185,13 +1225,14 @@ class DocWatch {
     const s = this.eng.settings;
     const view = this.doc.defaultView;
     const allowed = screenAllowed(this.doc, s);
+    const wideOk = wideAllowed(this.doc, s);
     const fresh: { img: HTMLImageElement; mode: "box" | "img"; makeStatic: boolean; lift: number; big: boolean; popStatic: boolean; own: boolean; w: number; flift: number; clift: number }[] = [];
     const body = this.doc.body;
     for (const img of batch) {
       this.eng.stats.imagesChecked++;
       const old = this.tracked.get(img);
-      if (!s.enabled || !allowed || !img.isConnected || !isCover(img, s) || (!old && (isDecoy(img, view) || isTwinDecoy(img)))) {
-        if (!old && img.isConnected && isCover(img, s)) this.decoys.add(img);
+      if (!s.enabled || !allowed || !img.isConnected || !isCover(img, s, wideOk) || (!old && (isDecoy(img, view) || isTwinDecoy(img)))) {
+        if (!old && img.isConnected && isCover(img, s, wideOk)) this.decoys.add(img);
         if (old) { untag(old.target); this.tracked.delete(img); }
         continue;
       }
@@ -1313,8 +1354,8 @@ class DocWatch {
     const lk = lookFor(s, prov, tr.appid);
     // Banner art gets the same case with proportions for a wide cover (see buildCss). Checked on every paint, not
     // just when the cover is first seen: Steam reuses the same <img> for another game as you scroll.
-    if (isPortraitCover(tr.img)) tr.target.removeAttribute("data-sanso-wide");
-    else tr.target.setAttribute("data-sanso-wide", "1");
+    const wide = !isPortraitCover(tr.img), hadWide = tr.target.hasAttribute("data-sanso-wide");
+    if (wide !== hadWide) { if (wide) tr.target.setAttribute("data-sanso-wide", "1"); else tr.target.removeAttribute("data-sanso-wide"); }
     // thickness follows the cover's size, so it looks the same on a small and on a big cover
     if (tr.w && tr.w > 40) lk.depthPx = Math.max(4, Math.round(tr.w * 0.0075 * s.depth * lk.shape.depth));
     const sig = [lk.style, lk.pal.a, lk.pal.b, lk.pal.band, lk.depthPx, lk.shape.radius, lk.shape.rim, lk.wear].join("|");
@@ -1355,6 +1396,11 @@ class DocWatch {
     if (mode) { layer.setAttribute("data-sanso-fit", mode); layer.style.setProperty("--c3d-tplar", String(tpl.ar.toFixed(4))); }
     else { layer.removeAttribute("data-sanso-fit"); layer.style.removeProperty("--c3d-tplar"); }
     const art = fit ? (fit.firstElementChild as HTMLElement | null) : null;
+    const frame = fit ? (fit.lastElementChild as HTMLElement | null) : null;
+    if (frame && frame.getAttribute("data-src") !== style) {
+      frame.setAttribute("data-src", style);
+      frame.style.backgroundImage = `url(${JSON.stringify(tpl.url)})`;
+    }
     const src = tr.img.currentSrc || tr.img.src;
     if (art && src && art.getAttribute("data-src") !== src) { art.setAttribute("data-src", src); art.style.backgroundImage = `url(${JSON.stringify(src)})`; }
   }
@@ -1802,7 +1848,7 @@ export class Engine {
     if (!prev.enabled || this.watches.size === 0) { this.discover(); return; }
     this.watches.forEach((w) => {
       w.restyle();
-      if (prev.otherScreens !== s.otherScreens) w.checkPath(true);
+      if (prev.otherScreens !== s.otherScreens || prev.homeBanner !== s.homeBanner) w.checkPath(true);
     });
   }
 
