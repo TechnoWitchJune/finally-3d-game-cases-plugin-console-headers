@@ -499,7 +499,6 @@ export interface Settings {
   names: Record<string, string>;         // your names for the four console-family looks
   shape: ShapeId | "auto";               // case shape (auto = by console look)
   tplShapes: Record<string, ShapeId | "auto">; // case shape per console overlay, key = console name
-  tplColors: Record<string, StyleId>;    // case colour per console overlay ("" / missing = taken from the frame)
   cart: CartId;                          // which cartridge goes in when the shape is a cartridge
   tplCarts: Record<string, CartId | "auto">;   // that, per console overlay (key = console name)
   miniDisc: Record<string, boolean>;     // GameCube-sized (80mm) disc, per console overlay (key = console name)
@@ -519,6 +518,7 @@ export interface Settings {
   shineBright: number;                   // brightens or dims that colour, 10..200 (100 = as typed)
   otherScreens: boolean;                 // also Home recent games and the game page
   homeBanner: boolean;                   // also the wide banner art (the game you played last on Home)
+  collScreen: boolean;                   // cases on the collections screen (off = only once you press into one)
   sleeve: boolean;                       // rounded case with a clear plastic sleeve edge
   pickup: boolean;                       // quick lift when you open a game
   neighbors: boolean;                    // the games next to the one you are on lean away
@@ -545,7 +545,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
-  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, tplColors: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
+  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, collScreen: true, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
   customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, collShapes: {}, defaultOverlay: "", overlaysOn: true,
 };
 
@@ -682,7 +682,6 @@ export function sanitize(x: any): Settings {
     names: cleanNames(x.names),
     shape: "auto", // the one global shape was removed; shapes come from a collection, its console or the look
     tplShapes: cleanTplShapes(x.tplShapes),
-    tplColors: cleanTplMap<StyleId>(x.tplColors, (v) => validId(fixId(v), customs) && String(v).indexOf(TPL_PREFIX) !== 0),
     cart: CART_IDS.indexOf(x.cart) >= 0 ? x.cart : DEFAULTS.cart,
     tplCarts: cleanTplMap(x.tplCarts, (v) => v === "auto" || CART_IDS.indexOf(v) >= 0),
     miniDisc: cleanTplMap(x.miniDisc, (v) => typeof v === "boolean"),
@@ -702,6 +701,7 @@ export function sanitize(x: any): Settings {
     shineOpacity: Math.round(n(x.shineOpacity, 0, 100, DEFAULTS.shineOpacity)),
     otherScreens: b(x.otherScreens, DEFAULTS.otherScreens),
     homeBanner: b(x.homeBanner, DEFAULTS.homeBanner),
+    collScreen: b(x.collScreen, DEFAULTS.collScreen),
     sleeve: b(x.sleeve, DEFAULTS.sleeve),
     pickup: b(x.pickup, DEFAULTS.pickup),
     neighbors: b(x.neighbors, DEFAULTS.neighbors),
@@ -1237,9 +1237,25 @@ function ensureStyle(doc: Document, css: string): void { ensureStyleEl(doc, STYL
 export function screenPath(doc: Document): string {
   try { return (doc.defaultView && doc.defaultView.location && doc.defaultView.location.pathname) || ""; } catch (e) { return ""; }
 }
+
+/** A collection named in the address: you have pressed into that one collection, so this is its own grid of
+ *  games. Steam writes it as /library/collection/<id>; the dash is in case a client ever hangs the id off the
+ *  tab's name instead (/library/tab/collection-<id>). */
+const COLL_ID = /collections?[/-][^/]+/i;
+
+/** The collections screen: the list of collections you see BEFORE pressing into one. Steam's own address for it
+ *  is the library's collections tab, but any library address that says "collection" without naming one counts,
+ *  so a client that renames the tab still matches. A collection you are inside names it and does not. */
+export function isCollectionsScreen(p: string): boolean {
+  return /collection/i.test(p) && !COLL_ID.test(p);
+}
+
 export function screenAllowed(doc: Document, s: Settings): boolean {
-  if (s.otherScreens) return true;
   const p = screenPath(doc);
+  // Checked before "other screens": the collections screen is a library grid, so that option would let it
+  // through. Pressing into a collection names it in the address and keeps its cases either way.
+  if (!s.collScreen && isCollectionsScreen(p)) return false;
+  if (s.otherScreens) return true;
   if (/\/library\/home\b/.test(p) || /\/library\/app\/\d/.test(p)) return false;
   return true; // unknown paths count as the library grid
 }
@@ -1409,9 +1425,8 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?
   // with the sleeve, real keepcase corners: rounder plastic, the jewel case stays sharp
   const shape = s.sleeve ? { ...base, radius: SLEEVE_R[shapeId] } : base;
   const info = s.playWear && appid ? prov.playInfo(appid) : null;
-  // the case body's colour: what the console was given, otherwise the colour read off its frame
-  const palStyle = (console_ && s.tplColors[console_]) || style;
-  return { style, pal: paletteFor(s, palStyle), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
+  // the case body's colour is read off the frame itself: its border pixels, as before console colours existed
+  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
 }
 
 /** A collection called "GBA" used to get the default card: the look it resolves to is "grey", which says nothing
@@ -2243,7 +2258,7 @@ export class Engine {
     if (!prev.enabled || this.watches.size === 0) { this.discover(); return; }
     this.watches.forEach((w) => {
       w.restyle();
-      if (prev.otherScreens !== s.otherScreens || prev.homeBanner !== s.homeBanner) w.checkPath(true);
+      if (prev.otherScreens !== s.otherScreens || prev.homeBanner !== s.homeBanner || prev.collScreen !== s.collScreen) w.checkPath(true);
     });
   }
 
@@ -2596,7 +2611,12 @@ export class Engine {
       });
       tagged += box + simple;
       lines.push(`- ${doc.title || "(untitled)"}: ${box} full 3D, ${simple} simple, ${w.decoys.size} glow/reflection copies left alone`);
-      lines.push(`  screen: ${screenPath(doc) || "(unknown)"}${screenAllowed(doc, this.settings) ? "" : " (other screen, off)"}`);
+      // the address is printed as Steam gives it, and why it is off, so a screen that should have cases and has
+      // none can be told apart from one the settings are deliberately keeping clear
+      const path = screenPath(doc);
+      const why = screenAllowed(doc, this.settings) ? ""
+        : isCollectionsScreen(path) && !this.settings.collScreen ? " (collections screen, off)" : " (other screen, off)";
+      lines.push(`  screen: ${path || "(unknown)"}${why}`);
       lines.push(`  game found by: picture address ${how.src}, Steam data ${how.fiber}, name ${how.name}; not in your game list ${how.raw}; no id ${how.none}`);
       unknown.forEach((x) => lines.push(`  unmatched ${x}`));
       try {

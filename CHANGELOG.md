@@ -21,6 +21,9 @@
 - The game you played last on Home uses wide banner art instead of a portrait cover, so it was the one tile that stayed flat while everything around it was a case. *Banner art too*, under "Also on Home and game pages", gives it one as well.
 - The hinge, colour band and sleeve edge are laid out for a wide cover, so they read at the same thickness as on a portrait case rather than being stretched.
 
+### Which screens get cases
+- **Cases on the collections screen** can be switched off, so the list of collections stays flat and the cases start once you press into one. On by default, so nothing changes unless you ask.
+
 ### Shine colour (new)
 - The foil shine's colour is yours now: type a hex code under *Effects → Foil shine on hover*, as in the CSS Loader theme's "Game Cover Shine Animation Color", with six presets to hand, a live preview, and brightness and opacity sliders. Default is the same plain white as before.
 

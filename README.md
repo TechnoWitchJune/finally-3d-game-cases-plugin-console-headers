@@ -73,6 +73,7 @@ Open the **Quick Access menu (•••) → Finally 3D Game Cases**.
 
 - **Looks, colours and presets** opens a page with three tabs: **Games**, **Collections** and **Colours**. Press a row to pick its look and wear.
 - A game's own look beats its collection's look, which beats the guess from the collection name, which beats the default.
+- **Cases on the collections screen** can be switched off: the list of collections stays flat and the cases start once you press into one.
 - **Run self-check** once after installing. It shows a pass or fail line for every step, so one photo is enough if something doesn't work.
 
 <p align="center">

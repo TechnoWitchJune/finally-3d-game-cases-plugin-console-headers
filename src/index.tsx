@@ -1063,22 +1063,6 @@ function CasesPage() {
                   ))}
                 </div>
                 <div className="c3d-hint" style={{ margin: "8px 0 6px 0" }}>
-                  Colour of the case itself: its spine, edges and back. The front is the frame.
-                  {!s.tplColors[base] ? " Automatic, read off the frame." : ""}
-                </div>
-                <div className="c3d-grid">
-                  <DialogButton className={!s.tplColors[base] ? "on" : ""}
-                    onClick={() => { const c = { ...s.tplColors }; delete c[base]; commit({ ...s, tplColors: c }); }}>
-                    From the frame
-                  </DialogButton>
-                  {([...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id)] as StyleId[]).map((cid) => (
-                    <DialogButton key={cid} className={s.tplColors[base] === cid ? "on" : ""}
-                      onClick={() => commit({ ...s, tplColors: { ...s.tplColors, [base]: cid } })}>
-                      <Swatch s={s} id={cid} /><span className="nm">{styleLabel(s, cid)}</span>
-                    </DialogButton>
-                  ))}
-                </div>
-                <div className="c3d-hint" style={{ margin: "8px 0 6px 0" }}>
                   Which cartridge goes into the slot{real === "cartridge" ? "" : " (used only if this console's case is a cartridge)"}.
                   {!s.tplCarts[base] || s.tplCarts[base] === "auto" ? ` Automatic: ${CART_LABELS[cartFor(s, base)]}.` : ""}
                 </div>
@@ -1208,6 +1192,10 @@ function Content() {
               checked={s.homeBanner} onChange={(v: boolean) => change({ homeBanner: v })} />
           </PanelSectionRow>
         )}
+        <PanelSectionRow>
+          <ToggleField label="Cases on the collections screen" description="Off = the covers on the list of collections stay flat, and only a collection you press into gets its cases"
+            checked={s.collScreen} onChange={(v: boolean) => change({ collScreen: v })} />
+        </PanelSectionRow>
       </PanelSection>
       <PanelSection title="Insert animation">
         <PanelSectionRow>
