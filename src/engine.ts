@@ -125,10 +125,10 @@ export const CARTS: Record<CartId, CartSpec> = {
 };
 
 export function cartFor(s: Settings, styleId: string): CartId {
-  if (styleId.indexOf(TPL_PREFIX) === 0) {
+  if (!isStyleId(styleId)) {
     const own = s.tplCarts[styleId];
     if (own && own !== "auto") return own;
-    const g = guessCart(tplLabel(styleId));
+    const g = guessCart(styleId);
     if (g) return g;
   }
   const g = guessCart(styleId === "red" ? "switch" : styleId);
@@ -144,7 +144,7 @@ export function guessMini(name: string): boolean {
 export function miniDiscFor(s: Settings, styleId: string): boolean {
   const own = s.miniDisc[styleId];
   if (typeof own === "boolean") return own;
-  if (styleId.indexOf(TPL_PREFIX) === 0) return guessMini(tplLabel(styleId));
+  if (!isStyleId(styleId)) return guessMini(styleId);
   return styleId === "purple" || styleId === "wee" || styleId === "wee2";
 }
 
@@ -248,6 +248,40 @@ export function tplLabel(id: string): string {
   return id.slice(TPL_PREFIX.length).replace(/\.(png|webp|jpe?g)$/i, "").replace(/[_]+/g, " ").trim() || "Template";
 }
 export function templateIds(): StyleId[] { return Object.keys(TEMPLATES).sort(); }
+
+// ---------- overlay sets: one console, two frames ----------
+// A console needs a tall frame for the normal covers and a wide one for Home's banner art. The two are paired by
+// name: "PS3" and "PS3 (wide)" are one console. Which is which is decided by the picture's own shape, not its
+// name, so a frame dropped into the folder by hand lands in the right slot either way.
+export const WIDE_SUFFIX = /[\s_-]*\(?(wide|horizontal|landscape|banner)\)?$/i;
+export interface OverlaySet { base: string; portrait: StyleId | null; wide: StyleId | null }
+
+/** The console an overlay belongs to: its name without any "wide" marker. */
+export function overlayBase(id: StyleId): string {
+  return tplLabel(id).replace(WIDE_SUFFIX, "").trim() || tplLabel(id);
+}
+
+/** Every console that has at least one frame, with whichever of its two slots are filled. */
+export function overlaySets(): OverlaySet[] {
+  const by = new Map<string, OverlaySet>();
+  for (const id of Object.keys(TEMPLATES).sort()) {
+    const base = overlayBase(id);
+    const key = base.toLowerCase();
+    let set = by.get(key);
+    if (!set) { set = { base, portrait: null, wide: null }; by.set(key, set); }
+    const t = TEMPLATES[id];
+    if (t.ar >= 1) { if (!set.wide) set.wide = id; }
+    else if (!set.portrait) set.portrait = id;
+  }
+  return Array.from(by.values()).sort((a, b) => a.base.localeCompare(b.base));
+}
+
+/** The frame a console shows on this cover. Falls back to its other frame, which is then fitted as before. */
+export function overlayFrame(base: string, wide: boolean): StyleId | null {
+  const set = overlaySets().filter((x) => x.base.toLowerCase() === (base || "").toLowerCase())[0];
+  if (!set) return null;
+  return (wide ? set.wide || set.portrait : set.portrait || set.wide) || null;
+}
 const DEFAULT_WIN = { l: 0.03, t: 0.1, r: 0.03, b: 0.03 }; // fractions of the picture that are frame (left, top, right, bottom)
 
 function median(a: number[]): number { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; }
@@ -445,8 +479,8 @@ export interface Settings {
   shape: ShapeId | "auto";               // case shape (auto = by console look)
   tplShapes: Record<string, ShapeId | "auto">; // case shape per console overlay, key = "tpl:<file>"
   cart: CartId;                          // which cartridge goes in when the shape is a cartridge
-  tplCarts: Record<string, CartId | "auto">;   // that, per console overlay
-  miniDisc: Record<string, boolean>;     // GameCube-sized (80mm) disc, per console overlay
+  tplCarts: Record<string, CartId | "auto">;   // that, per console overlay (key = console name)
+  miniDisc: Record<string, boolean>;     // GameCube-sized (80mm) disc, per console overlay (key = console name)
   wear: WearId;                          // default wear
   playWear: boolean;                     // wear follows how much you played the game
   wearSpeed: "slow" | "normal" | "fast"; // how quickly playtime wears a case
@@ -474,7 +508,7 @@ export interface Settings {
   customs: CustomColor[];                // your own colours
   games: Record<string, StyleId>;        // per-game look, key = app id
   collections: Record<string, StyleId>;  // per-collection look, key = collection id
-  collOverlays: Record<string, StyleId>; // per-collection console overlay, key = collection id, value = "tpl:<file>"
+  collOverlays: Record<string, string>;  // per-collection console overlay, key = collection id, value = the console name
 }
 
 /** The settings the cases are drawn with: "less motion" switches off drifting, shine and leaning neighbours. */
@@ -529,13 +563,20 @@ function cleanNames(m: any): Record<string, string> {
   return out;
 }
 
-/** Per-overlay settings: the key must be a real overlay id and the value must pass `ok`. */
+/** A console overlay's name, as stored. Frame ids from older versions are folded to the console they belong to. */
+function cleanBase(k: any): string {
+  if (typeof k !== "string") return "";
+  const b = k.indexOf(TPL_PREFIX) === 0 ? overlayBase(k) : k.trim();
+  return b && TPL_NAME_OK.test(b) ? b : "";
+}
+
+/** Per-console settings: the key must be a console name and the value must pass `ok`. */
 function cleanTplMap<T>(m: any, ok: (v: any) => boolean): Record<string, T> {
   const out: Record<string, T> = {};
   if (m && typeof m === "object") {
     for (const k of Object.keys(m)) {
-      if (k.indexOf(TPL_PREFIX) !== 0 || !TPL_NAME_OK.test(k.slice(TPL_PREFIX.length))) continue;
-      if (ok(m[k])) out[k] = m[k];
+      const base = cleanBase(k);
+      if (base && ok(m[k])) out[base] = m[k];
     }
   }
   return out;
@@ -558,18 +599,22 @@ function stripOverlays(m: Record<string, StyleId>): Record<string, StyleId> {
   return out;
 }
 
-/** Overlays used to be stored as a collection's look. Those are moved across, so nothing set up is lost. */
-function migrateOverlays(x: any): Record<string, StyleId> {
-  const out: Record<string, StyleId> = {};
-  const take = (m: any) => {
+/** A collection's overlay is the console's name. Older versions stored a frame id, first as the collection's
+ *  look and then in its own map; both are folded to the console that frame belongs to. */
+function migrateOverlays(x: any): Record<string, string> {
+  const out: Record<string, string> = {};
+  const take = (m: any, onlyFrames: boolean) => {
     if (!m || typeof m !== "object") return;
     for (const k of Object.keys(m)) {
       const v = m[k];
-      if (typeof v === "string" && v.indexOf(TPL_PREFIX) === 0 && TPL_NAME_OK.test(v.slice(TPL_PREFIX.length))) out[k] = v;
+      if (typeof v !== "string") continue;
+      if (onlyFrames && v.indexOf(TPL_PREFIX) !== 0) continue;
+      const base = cleanBase(v);
+      if (base) out[k] = base;
     }
   };
-  take(x.collections);     // where they lived before
-  take(x.collOverlays);    // where they live now (wins)
+  take(x.collections, true);    // oldest: stored as the collection's look
+  take(x.collOverlays, false);  // where they live now (wins)
   return out;
 }
 
@@ -671,13 +716,13 @@ export function guessStyle(collectionName: string, s?: Settings): StyleId | null
   return null;
 }
 
-/** The console overlay for a game: only collections you gave one to count, and when a game is in two of them
- *  the smaller collection wins, so a 40-game "PS3" beats a 300-game "Favourites". No guessing from names. */
-export function overlayFor(s: Settings, collections: string[], collectionSize: (id: string) => number): StyleId | null {
-  let best: StyleId | null = null, bestN = Infinity, bestId = "";
+/** The console whose overlay a game shows: only collections you gave one to count, and when a game is in two of
+ *  them the smaller collection wins, so a 40-game "PS3" beats a 300-game "Favourites". No guessing from names. */
+export function overlayFor(s: Settings, collections: string[], collectionSize: (id: string) => number): string | null {
+  let best: string | null = null, bestN = Infinity, bestId = "";
   for (const c of collections) {
     const o = s.collOverlays[c];
-    if (!o || !TEMPLATES[o]) continue;
+    if (!o || !overlayFrame(o, false)) continue;
     const n = collectionSize(c);
     // the smallest wins; the collection id breaks a tie, so the same game never flips between restarts
     if (n < bestN || (n === bestN && c < bestId)) { best = o; bestN = n; bestId = c; }
@@ -699,14 +744,19 @@ export function resolveStyle(
   return s.color;
 }
 
+/** True for a built-in look, a custom colour or a frame id; false for a console overlay's name. */
+function isStyleId(id: string): boolean {
+  return STYLE_IDS.indexOf(id) >= 0 || id.indexOf("custom:") === 0 || id.indexOf(TPL_PREFIX) === 0;
+}
+
 export function shapeFor(s: Settings, styleId: string): ShapeId {
   if (s.shape !== "auto") return s.shape;
-  if (styleId.indexOf(TPL_PREFIX) === 0) {
+  if (!isStyleId(styleId)) {
     const own = s.tplShapes[styleId];
     if (own && own !== "auto") return own;
-    // nothing set: read the overlay's own name, so one called "Switch" or "PSP" is a cartridge and
+    // nothing set: read the console's own name, so one called "Switch" or "PSP" is a cartridge and
     // "PS1" is a jewel case, the same way a collection's name is read
-    const g = guessStyle(tplLabel(styleId), s);
+    const g = guessStyle(styleId, s);
     return (g && STYLE_SHAPE[g]) || "keepcase";
   }
   if (styleId.indexOf("custom:") === 0) {
@@ -1287,17 +1337,21 @@ const DISCOVER_MS = 3000;  // cheap check for new/closed Steam windows and scree
 export interface Look { style: StyleId; pal: Pal; shapeId: ShapeId; shape: { depth: number; radius: number; rim: number }; depthPx: number; wear: WearId; cart: CartId; miniDisc: boolean }
 
 // everything that decides how one game's case looks
-export function lookFor(s: Settings, prov: Provider, appid: string | null): Look {
+export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?: boolean): Look {
   const colls = appid ? prov.collectionsOf(appid) : [];
-  // a collection's console overlay comes first: it is the case front, so it replaces the coloured look
+  // a collection's console overlay comes first: it is the case front, so it replaces the coloured look.
+  // Banner art takes the console's wide frame, a normal cover its tall one.
   const size = prov.collectionSize || (() => 0);
-  const style = overlayFor(s, colls, size) || resolveStyle(s, appid, colls, prov.collectionName);
-  const shapeId = shapeFor(s, style);
+  const console_ = overlayFor(s, colls, size);
+  const style = (console_ && overlayFrame(console_, !!wide)) || resolveStyle(s, appid, colls, prov.collectionName);
+  // the case shape and what goes in the slot belong to the console, not to one of its two frames
+  const key = console_ || style;
+  const shapeId = shapeFor(s, key);
   const base = SHAPES[shapeId];
   // with the sleeve, real keepcase corners: rounder plastic, the jewel case stays sharp
   const shape = s.sleeve ? { ...base, radius: SLEEVE_R[shapeId] } : base;
   const info = s.playWear && appid ? prov.playInfo(appid) : null;
-  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info), cart: cartFor(s, style), miniDisc: miniDiscFor(s, style) };
+  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info), cart: cartFor(s, key), miniDisc: miniDiscFor(s, key) };
 }
 
 class DocWatch {
@@ -1551,10 +1605,11 @@ class DocWatch {
   }
   paint(tr: Tracked): void {
     const s = this.eng.settings, prov = this.eng.prov;
-    const lk = lookFor(s, prov, tr.appid);
-    // Banner art gets the same case with proportions for a wide cover (see buildCss). Checked on every paint, not
-    // just when the cover is first seen: Steam reuses the same <img> for another game as you scroll.
+    // Banner art gets the same case with proportions for a wide cover (see buildCss), and the console's wide
+    // frame rather than its tall one. Checked on every paint, not just when the cover is first seen: Steam
+    // reuses the same <img> for another game as you scroll.
     const wide = !isPortraitCover(tr.img), hadWide = tr.target.hasAttribute("data-sanso-wide");
+    const lk = lookFor(s, prov, tr.appid, wide);
     if (wide !== hadWide) { if (wide) tr.target.setAttribute("data-sanso-wide", "1"); else tr.target.removeAttribute("data-sanso-wide"); }
     // thickness follows the cover's size, so it looks the same on a small and on a big cover
     if (tr.w && tr.w > 40) lk.depthPx = Math.max(4, Math.round(tr.w * 0.0075 * s.depth * lk.shape.depth));

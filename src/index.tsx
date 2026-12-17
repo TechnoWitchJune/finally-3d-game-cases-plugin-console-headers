@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { FaCube } from "react-icons/fa";
 import {
   CheckLine, CustomColor, DEFAULTS, Engine, Provider, SHAPE_IDS, SHAPE_LABELS, Settings, ShapeId, STYLE_IDS, StyleId, WEAR_IDS,
-  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, loadSettings, normalizeHex, shapeFor, cartFor, miniDiscFor, CART_IDS, CART_LABELS, CartId, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel, templateIds,
+  WEAR_LABELS, WearId, DEFAULT_NAMES, NAMEABLE, NAME_SUFFIX, TEMPLATES, TemplateIn, guessStyle, loadSettings, normalizeHex, overlaySets, OverlaySet, shapeFor, cartFor, miniDiscFor, CART_IDS, CART_LABELS, CartId, withLessMotion, loadTemplates, normId, paletteFor, registerTemplates, saveSettings, shineRgba, styleLabel,
 } from "./engine";
 import { LaunchGate } from "./launch";
 
@@ -658,10 +658,10 @@ function useSettings(): Settings {
 
 type Target = { kind: "game" | "coll" | "default" | "bulk"; id: string; name: string; ids?: string[] };
 
-function Picker(props: { s: Settings; target: Target; overlay?: StyleId; onOverlay: (id: StyleId | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
+function Picker(props: { s: Settings; target: Target; overlay?: string; onOverlay: (base: string | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
   const { s, target } = props;
   const colours: StyleId[] = [...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id)];
-  const frames: StyleId[] = templateIds();
+  const sets = overlaySets();
   const cur = target.kind === "game" ? s.games[target.id] : target.kind === "coll" ? s.collections[target.id] : target.kind === "default" ? s.color : undefined;
   const curWear = target.kind === "coll" ? s.wears[target.id] : target.kind === "game" ? s.gameWears[target.id] : undefined;
   const button = (id: StyleId) => (
@@ -676,20 +676,25 @@ function Picker(props: { s: Settings; target: Target; overlay?: StyleId; onOverl
       {target.kind === "coll" && (
         <div>
           <h2>Console overlay</h2>
-          {frames.length > 0 ? (
+          {sets.length > 0 ? (
             <div>
               <div className="c3d-hint">
                 A printed console cover for every game in this collection: the game's own art goes inside the frame's
-                window. It replaces the colours below. Add more under Colours &rarr; Console overlays.
+                window. Normal covers use the console's tall frame, Home's banner art its wide one. It replaces the
+                colours below. Add more under Colours &rarr; Console overlays.
               </div>
               <div className="c3d-grid">
                 <DialogButton className={!props.overlay ? "on" : ""} onClick={() => props.onOverlay(null)}>None</DialogButton>
-                {frames.map((id) => (
-                  <DialogButton key={id} className={props.overlay === id ? "on" : ""} onClick={() => props.onOverlay(id)}>
-                    <Swatch s={s} id={id} /><span className="nm">{styleLabel(s, id)}</span>
+                {sets.map((st: OverlaySet) => (
+                  <DialogButton key={st.base} className={props.overlay === st.base ? "on" : ""} onClick={() => props.onOverlay(st.base)}>
+                    <Swatch s={s} id={(st.portrait || st.wide) as StyleId} />
+                    <span className="nm">{st.base}{st.wide && st.portrait ? "" : " *"}</span>
                   </DialogButton>
                 ))}
               </div>
+              {sets.some((st: OverlaySet) => !st.wide || !st.portrait) && (
+                <div className="c3d-hint">* has only one of its two frames; that one is fitted to the other shape.</div>
+              )}
             </div>
           ) : (
             <div className="c3d-hint">
@@ -765,6 +770,7 @@ function CasesPage() {
   const [tplName, setTplName] = useState("");
   const [tplBusy, setTplBusy] = useState("");
   const [tplMsg, setTplMsg] = useState("");
+  const [tplOrient, setTplOrient] = useState<"tall" | "wide">("tall");
   const games = tab === "games" ? allGames() : [];
   const colls = tab === "collections" ? collections().list : [];
   const needle = q.trim().toLowerCase();
@@ -786,7 +792,7 @@ function CasesPage() {
     }
     setTarget(null);
   };
-  const setOverlay = (id: StyleId | null) => {
+  const setOverlay = (id: string | null) => {
     if (!target || target.kind !== "coll") return;
     const collOverlays = { ...s.collOverlays };
     if (id) collOverlays[target.id] = id; else delete collOverlays[target.id];
@@ -907,20 +913,27 @@ function CasesPage() {
           <div className="c3d-hint">
             A printed console cover (PS3, Xbox, Saturn...) instead of a plain colour: the game's own art goes inside the
             frame's window. Pick one for a whole collection from the Collections tab, so every game in it matches its system.
+            <br /><br />Each console takes <b>two</b> frames: a <b>tall</b> one for the normal covers and a <b>wide</b> one
+            for Home's banner art. Give both the same name and they pair up. A console with only one frame still works:
+            that frame is fitted to the other shape.
             <br /><br />To add one: find a frame on <b>steamgriddb.com</b> (its "Templates" collection has console covers for
             most systems) and paste its link here. The page link works, for example
             <code> steamgriddb.com/grid/619361</code>, and so does a direct link to the picture.
-            Frames of any shape work; one that doesn't match a cover's shape keeps its own shape and is centred
-            instead of being stretched.
           </div>
           <TextField label="SteamGridDB image address" value={tplUrl} onChange={(e: any) => setTplUrl(e.target.value)} />
-          <TextField label="Name for it (e.g. PS3)" value={tplName} onChange={(e: any) => setTplName(e.target.value)} />
+          <TextField label="Console name (e.g. PS3)" value={tplName} onChange={(e: any) => setTplName(e.target.value)} />
+          <div className="c3d-seg3" style={{ gridTemplateColumns: "1fr 1fr", marginTop: 8 }}>
+            {([["tall", "Tall (covers)"], ["wide", "Wide (banner)"]] as const).map(([k, lbl]) => (
+              <DialogButton key={k} className={tplOrient === k ? "on" : ""} onClick={() => setTplOrient(k)}>{lbl}</DialogButton>
+            ))}
+          </div>
           <div className="c3d-grid" style={{ gridTemplateColumns: "1fr 1fr", marginTop: 8 }}>
             <DialogButton disabled={!tplUrl.trim() || !!tplBusy} onClick={async () => {
               setTplBusy("Downloading...");
-              const msg = await fetchTemplateNow(tplUrl.trim(), tplName.trim() || "Overlay");
+              const base = tplName.trim() || "Overlay";
+              const msg = await fetchTemplateNow(tplUrl.trim(), tplOrient === "wide" ? base + " (wide)" : base);
               setTplBusy(""); setTplMsg(msg);
-              if (msg.indexOf("Added") === 0) { setTplUrl(""); setTplName(""); }
+              if (msg.indexOf("Added") === 0) { setTplUrl(""); }
             }}>{tplBusy || "Download this frame"}</DialogButton>
             <DialogButton disabled={!!tplBusy} onClick={() => { setTplMsg(""); void loadTemplatesNow(); }}>Reload from folder</DialogButton>
           </div>
@@ -931,30 +944,51 @@ function CasesPage() {
             <br />If a frame's window is not found right, put a file beside it with the same name and <code>.json</code>, for
             example <code>{`{"window":[0.04,0.11,0.04,0.04]}`}</code> (left, top, right, bottom, as fractions of the frame).
           </div>
-          {templateIds().map((id) => {
-            const own = s.tplShapes[id] || "auto";
-            const real = shapeFor({ ...s, shape: "auto" }, id);
+          {overlaySets().map((st: OverlaySet) => {
+            const base = st.base;
+            const own = s.tplShapes[base] || "auto";
+            const real = shapeFor({ ...s, shape: "auto" }, base);
+            const slot = (id: StyleId | null, lbl: string) => (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
+                {id ? <Swatch s={s} id={id} /> : <div className="c3d-sw" style={{ background: "rgba(255,255,255,.08)", border: "1px dashed rgba(255,255,255,.3)" }} />}
+                <span className="c3d-hint" style={{ margin: 0 }}>{lbl}: {id ? "yes" : "missing"}</span>
+              </div>
+            );
             return (
-              <div key={id} className="c3d-card">
+              <div key={base} className="c3d-card">
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-                  <Swatch s={s} id={id} />
-                  <span className="nm" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {styleLabel(s, id)}
+                  <span className="nm" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 16 }}>
+                    {base}
                   </span>
                   <DialogButton style={{ width: 120, minWidth: 120 }} disabled={!!tplBusy}
-                    onClick={async () => { setTplBusy("Removing..."); setTplMsg(await deleteTemplateNow(id.slice(4))); setTplBusy(""); }}>
-                    Remove
+                    onClick={async () => {
+                      setTplBusy("Removing...");
+                      let last = "";
+                      for (const id of [st.portrait, st.wide]) if (id) last = await deleteTemplateNow(id.slice(4));
+                      setTplMsg(last || "Nothing to remove."); setTplBusy("");
+                    }}>
+                    Remove both
                   </DialogButton>
                 </div>
+                <div style={{ display: "flex", gap: 12, marginBottom: 8 }}>
+                  {slot(st.portrait, "Tall")}
+                  {slot(st.wide, "Wide")}
+                </div>
+                {(!st.portrait || !st.wide) && (
+                  <div className="c3d-hint" style={{ margin: "0 0 6px 0" }}>
+                    Add the {st.portrait ? "wide" : "tall"} frame above under the name <b>{base}</b> to complete this console.
+                    Until then the one it has is fitted to both shapes.
+                  </div>
+                )}
                 <div className="c3d-hint" style={{ margin: "0 0 6px 0" }}>
                   Case shape, which also decides whether the launch animation puts a{" "}
                   <b>{real === "cartridge" ? "game card" : "disc"}</b> into the slot.
-                  {own === "auto" ? ` Automatic, from the name "${styleLabel(s, id)}".` : ""}
+                  {own === "auto" ? ` Automatic, from the name "${base}".` : ""}
                 </div>
                 <div className="c3d-seg">
                   {(["auto", ...SHAPE_IDS] as (ShapeId | "auto")[]).map((sh) => (
                     <DialogButton key={sh} className={own === sh ? "on" : ""}
-                      onClick={() => commit({ ...s, tplShapes: { ...s.tplShapes, [id]: sh } })}>
+                      onClick={() => commit({ ...s, tplShapes: { ...s.tplShapes, [base]: sh } })}>
                       {SHAPE_LABELS[sh]}
                     </DialogButton>
                   ))}
@@ -963,12 +997,12 @@ function CasesPage() {
                   <div>
                     <div className="c3d-hint" style={{ margin: "8px 0 6px 0" }}>
                       Which cartridge goes into the slot.
-                      {!s.tplCarts[id] || s.tplCarts[id] === "auto" ? ` Automatic: ${CART_LABELS[cartFor(s, id)]}.` : ""}
+                      {!s.tplCarts[base] || s.tplCarts[base] === "auto" ? ` Automatic: ${CART_LABELS[cartFor(s, base)]}.` : ""}
                     </div>
                     <div className="c3d-seg3">
                       {(["auto", ...CART_IDS] as (CartId | "auto")[]).map((ck) => (
-                        <DialogButton key={ck} className={(s.tplCarts[id] || "auto") === ck ? "on" : ""}
-                          onClick={() => commit({ ...s, tplCarts: { ...s.tplCarts, [id]: ck } })}>
+                        <DialogButton key={ck} className={(s.tplCarts[base] || "auto") === ck ? "on" : ""}
+                          onClick={() => commit({ ...s, tplCarts: { ...s.tplCarts, [base]: ck } })}>
                           {CART_LABELS[ck]}
                         </DialogButton>
                       ))}
@@ -977,8 +1011,8 @@ function CasesPage() {
                 ) : (
                   <div style={{ marginTop: 8 }}>
                     <ToggleField label="Small disc (GameCube)" description="An 80 mm disc in a smaller well, instead of a full-size 120 mm one"
-                      checked={miniDiscFor(s, id)}
-                      onChange={(v: boolean) => commit({ ...s, miniDisc: { ...s.miniDisc, [id]: v } })} />
+                      checked={miniDiscFor(s, base)}
+                      onChange={(v: boolean) => commit({ ...s, miniDisc: { ...s.miniDisc, [base]: v } })} />
                   </div>
                 )}
               </div>
