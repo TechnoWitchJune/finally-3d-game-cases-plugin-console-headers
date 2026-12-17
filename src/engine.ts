@@ -79,8 +79,8 @@ export interface CartSpec {
   radius: number;   // corner rounding in px
   body: string;     // the plastic
   art: { l: number; t: number; r: number; h: number }; // the label, in % of the cartridge
-  contacts: "bottom" | "none";
-  grip: boolean;    // moulded finger grooves down the sides
+  contacts: "bottom" | "slot" | "none"; // bare gold fingers, fingers recessed behind a lip, or none on show
+  grip: "sides" | "bottom" | "none";    // moulded finger grooves, down both sides or across the bottom lip
   sound: "card" | "chunk";
 }
 
@@ -90,37 +90,39 @@ export const CARTS: Record<CartId, CartSpec> = {
   switch: {
     w: 0.5, ar: 1.16, clip: "polygon(0 0, 80% 0, 100% 12%, 100% 100%, 0 100%)", radius: 7,
     body: "linear-gradient(180deg,#2c2f36,#101216)", art: { l: 7, t: 6, r: 7, h: 62 },
-    contacts: "bottom", grip: false, sound: "card",
+    contacts: "bottom", grip: "none", sound: "card",
   },
   // DS: almost square, light grey plastic, the label covers nearly the whole face
   ds: {
     w: 0.46, ar: 1.06, clip: "polygon(0 0, 88% 0, 100% 9%, 100% 100%, 0 100%)", radius: 6,
     body: "linear-gradient(180deg,#d8dade,#9ea3ab)", art: { l: 6, t: 5, r: 6, h: 72 },
-    contacts: "bottom", grip: false, sound: "card",
+    contacts: "bottom", grip: "none", sound: "card",
   },
   // 3DS: the same card, in black, with the tab on its corner
   "3ds": {
     w: 0.46, ar: 1.06, clip: "polygon(0 0, 88% 0, 100% 9%, 100% 100%, 0 100%)", radius: 6,
     body: "linear-gradient(180deg,#26282d,#0d0e11)", art: { l: 6, t: 5, r: 6, h: 72 },
-    contacts: "bottom", grip: false, sound: "card",
+    contacts: "bottom", grip: "none", sound: "card",
   },
   // NES: tall grey block, label across the top two thirds, plain ridged plastic below
   nes: {
     w: 0.78, ar: 1.1, clip: SQUARE, radius: 4,
     body: "linear-gradient(180deg,#b9bcc1,#86898f)", art: { l: 9, t: 8, r: 9, h: 58 },
-    contacts: "none", grip: true, sound: "chunk",
+    contacts: "none", grip: "sides", sound: "chunk",
   },
   // SNES: wider, with the tapered top corners and grooves of an American cartridge
   snes: {
     w: 0.82, ar: 0.95, clip: "polygon(14% 0, 86% 0, 100% 13%, 100% 100%, 0 100%, 0 13%)", radius: 5,
     body: "linear-gradient(180deg,#9fa3a9,#6e7279)", art: { l: 11, t: 15, r: 11, h: 56 },
-    contacts: "none", grip: true, sound: "chunk",
+    contacts: "none", grip: "sides", sound: "chunk",
   },
-  // GBA: small and tall, the label almost the whole face, contacts along the bottom
+  // GBA: a wide grey slab (about 57 x 35 mm), the label filling the top of the face, a ridged lip across the
+  // bottom to pull it out by and the contacts recessed behind that lip. It was drawn as a dark, tall, notched
+  // card before -- that is a Switch game card, not a GBA cartridge, which is landscape and has no cut corner.
   gba: {
-    w: 0.38, ar: 1.5, clip: "polygon(0 0, 100% 0, 100% 100%, 12% 100%, 0 88%)", radius: 5,
-    body: "linear-gradient(180deg,#4a4e57,#23262c)", art: { l: 8, t: 6, r: 8, h: 66 },
-    contacts: "bottom", grip: false, sound: "card",
+    w: 0.54, ar: 0.62, clip: SQUARE, radius: 4,
+    body: "linear-gradient(180deg,#8d9199,#565a62)", art: { l: 6, t: 7, r: 6, h: 64 },
+    contacts: "slot", grip: "bottom", sound: "card",
   },
 };
 
@@ -532,6 +534,7 @@ export interface Settings {
   collCarts: Record<string, CartId>;     // per-collection cartridge, key = collection id
   collShapes: Record<string, ShapeId>;   // per-collection case shape, key = collection id
   defaultOverlay: string;                // console overlay for every game no collection or look covers ("" = none)
+  overlaysOn: boolean;                   // console overlays at all (off = plain coloured cases everywhere)
 }
 
 /** The settings the cases are drawn with: "less motion" switches off drifting, shine and leaning neighbours. */
@@ -543,7 +546,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
   spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, tplColors: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
-  customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, collShapes: {}, defaultOverlay: "",
+  customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, collShapes: {}, defaultOverlay: "", overlaysOn: true,
 };
 
 const STORE_KEY = "sanso-3d-game-cases";
@@ -712,6 +715,7 @@ export function sanitize(x: any): Settings {
     collections: stripOverlays(cleanMap(x.collections, customs)),
     collOverlays: migrateOverlays(x),
     defaultOverlay: cleanBase(x.defaultOverlay),
+    overlaysOn: b(x.overlaysOn, DEFAULTS.overlaysOn),
     collCarts: cleanIdMap<CartId>(x.collCarts, (v) => CART_IDS.indexOf(v) >= 0),
     collShapes: cleanIdMap<ShapeId>(x.collShapes, (v) => SHAPE_IDS.indexOf(v) >= 0),
   };
@@ -753,6 +757,7 @@ export function guessStyle(collectionName: string, s?: Settings): StyleId | null
 /** The console whose overlay a game shows: only collections you gave one to count, and when a game is in two of
  *  them the smaller collection wins, so a 40-game "PS3" beats a 300-game "Favourites". No guessing from names. */
 export function overlayFor(s: Settings, collections: string[], collectionSize: (id: string) => number): string | null {
+  if (!s.overlaysOn) return null;
   let best: string | null = null, bestN = Infinity, bestId = "";
   for (const c of collections) {
     const o = s.collOverlays[c];
@@ -916,10 +921,7 @@ export function buildCss(s: Settings): string {
     ${sleeveCss}
     linear-gradient(90deg, rgba(0,0,0,.42) 0, rgba(255,255,255,.22) ${x(1.5)}, rgba(0,0,0,.16) ${x(3.2)}, rgba(0,0,0,0) ${x(7.5)})`;
   };
-  // The visible side of the case at rest, in the look's own dark colour, with the drop shadow behind it. Only at
-  // rest: once the case turns out, the real 3D spine face draws the side and a second one here would double it.
-  const sideIdle = `calc(var(--c3d-d, ${d}px) * -.3) 0 0 0 var(--c3d-b)`;
-  const idleShadow = `box-shadow: ${sideIdle}${s.shadow ? ", 4px 6px 9px rgba(0,0,0,.45)" : ""} !important;`;
+  const idleShadow = s.shadow ? `box-shadow: 4px 6px 9px rgba(0,0,0,.45) !important;` : "";
   const popShadow = s.shadow
     ? `box-shadow: ${Math.round(d * 1.1)}px ${Math.round(d * 1.5)}px 28px rgba(0,0,0,.65), ${Math.round(d * 0.3)}px ${Math.round(d * 0.4)}px 8px rgba(0,0,0,.4) !important;`
     : "";
@@ -1397,7 +1399,7 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?
   // covers it at all does the default console overlay stand in for the default colour.
   const collConsole = overlayFor(s, colls, size);
   const given = collConsole ? null : resolveStyleOrNull(s, appid, colls, prov.collectionName);
-  const console_ = collConsole || (given ? null : (overlayFrame(s.defaultOverlay, !!wide) ? s.defaultOverlay : null));
+  const console_ = collConsole || (given || !s.overlaysOn ? null : (overlayFrame(s.defaultOverlay, !!wide) ? s.defaultOverlay : null));
   const style = (console_ && overlayFrame(console_, !!wide)) || given || s.color;
   // the case shape and what goes in the slot belong to the console, not to one of its two frames
   const key = console_ || style;
@@ -1957,7 +1959,10 @@ export function runInsert(doc: Document, src: InsertSrc, target: "auto" | "handh
   stage.appendChild(box(doc, `left:4%;top:3%;right:4%;bottom:3%;border-radius:${Math.max(2, rad - 2)}px;background:${tray};transform:translateZ(-${d - 2}px);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06), inset 0 8px 18px rgba(0,0,0,.5);`));
   if (card) {
     const rw = Math.round(cart.w * 100 * 1.08), rh = Math.round(cart.w * cart.ar * 100 * 1.08 / 1.5);
-    stage.appendChild(box(doc, `left:${((100 - rw) / 2).toFixed(1)}%;top:14%;width:${rw}%;height:${rh}%;border-radius:${cart.radius}px;background:rgba(0,0,0,.55);box-shadow:inset 0 0 0 2px rgba(255,255,255,.07);transform:translateZ(-${d - 3}px);`));
+    // centred on where the card itself is seated (36% down the case), so a wide short card like a GBA
+    // cartridge sits in its recess instead of below it
+    const rt = Math.max(3, 36 - rh / 2).toFixed(1);
+    stage.appendChild(box(doc, `left:${((100 - rw) / 2).toFixed(1)}%;top:${rt}%;width:${rw}%;height:${rh}%;border-radius:${cart.radius}px;background:rgba(0,0,0,.55);box-shadow:inset 0 0 0 2px rgba(255,255,255,.07);transform:translateZ(-${d - 3}px);`));
   }
   // walls: spine (left, hinge side), top, bottom, right
   stage.appendChild(box(doc, `top:0;bottom:0;left:0;width:${d}px;transform-origin:left center;transform:rotateY(90deg);background:linear-gradient(90deg, ${pal.a}, ${pal.b});`));
@@ -1997,12 +2002,18 @@ export function runInsert(doc: Document, src: InsertSrc, target: "auto" | "handh
       // the label, printed with the game's art
       c.appendChild(box(doc, `left:${a.l}%;top:${a.t}%;right:${a.r}%;height:${a.h}%;border-radius:${Math.max(2, cart.radius - 3)}px;background:${art} center/cover no-repeat;box-shadow:0 0 0 2px rgba(255,255,255,.85);`));
       // moulded finger grooves down both sides of a console cartridge
-      if (cart.grip) {
+      if (cart.grip === "sides") {
         c.appendChild(box(doc, `left:0;top:${a.t + a.h + 6}%;width:7%;bottom:6%;background:repeating-linear-gradient(180deg, rgba(0,0,0,.26) 0 2px, rgba(255,255,255,.12) 2px 4px);`));
         c.appendChild(box(doc, `right:0;top:${a.t + a.h + 6}%;width:7%;bottom:6%;background:repeating-linear-gradient(180deg, rgba(0,0,0,.26) 0 2px, rgba(255,255,255,.12) 2px 4px);`));
+      } else if (cart.grip === "bottom") {
+        // the ridged lip along the bottom edge, the part of a GBA cartridge left sticking out of the slot
+        c.appendChild(box(doc, `left:9%;right:9%;top:${a.t + a.h + 5}%;bottom:13%;border-radius:2px;background:repeating-linear-gradient(90deg, rgba(0,0,0,.22) 0 3px, rgba(255,255,255,.13) 3px 6px);box-shadow:inset 0 1px 0 rgba(255,255,255,.18);`));
       }
       if (cart.contacts === "bottom") {
         c.appendChild(box(doc, `left:14%;right:14%;bottom:6%;height:10%;background:repeating-linear-gradient(90deg,#e0bf55 0 3px,#8a6d1c 3px 4px,transparent 4px 7px);border-radius:2px;`));
+      } else if (cart.contacts === "slot") {
+        // contacts down inside a channel: a dark recess with a little gold showing at the back of it
+        c.appendChild(box(doc, `left:15%;right:15%;bottom:0;height:10%;border-radius:0 0 2px 2px;background:linear-gradient(180deg, rgba(0,0,0,.82) 0 40%, rgba(0,0,0,.35) 40%), repeating-linear-gradient(90deg,#c9a33c 0 3px,#6b5416 3px 5px);box-shadow:inset 0 2px 3px rgba(0,0,0,.7), 0 -1px 0 rgba(255,255,255,.16);`));
       }
       c.appendChild(box(doc, `inset:0;background:linear-gradient(120deg, rgba(255,255,255,.28), rgba(255,255,255,0) 40%);`));
       el.appendChild(c);
