@@ -30,6 +30,49 @@ function steamDocuments(): Document[] {
   return out;
 }
 
+/** The screen a Steam window is on, as Steam's own router has it: "/library/home", "/library/collection/<id>",
+ *  "/library/app/<id>" and so on. Steam's UI is one single page -- the document's address stays where it started
+ *  whatever you move to -- so without asking the router every screen looks the same, and the options for which
+ *  screens get cases had nothing to go on. Every reach into Steam's internals is guarded: with none of them there
+ *  the engine falls back to the window's own address. */
+function screenOf(doc: Document): string {
+  const R: any = Router;
+  const insts: any[] = [];
+  try { const m = R && R.WindowStore && R.WindowStore.GamepadUIMainWindowInstance; if (m) insts.push(m); } catch (e) { /* ignore */ }
+  try {
+    const list = R && R.WindowStore && R.WindowStore.SteamUIWindows;
+    if (list && typeof list.forEach === "function") list.forEach((x: any) => insts.push(x));
+  } catch (e) { /* ignore */ }
+  for (const inst of insts) {
+    let owns = false;
+    try { owns = !!inst && !!inst.BrowserWindow && inst.BrowserWindow.document === doc; } catch (e) { owns = false; }
+    if (!owns) continue;
+    // Steam has moved this around between builds, so each known place is tried in turn
+    const tries: (() => any)[] = [
+      () => inst.m_history.location.pathname,
+      () => inst.history.location.pathname,
+      () => inst.m_lastLocation.pathname,
+      () => inst.m_lastLocation,
+      () => inst.m_history.location.hash,
+    ];
+    for (const t of tries) {
+      try { const v = t(); if (typeof v === "string" && v) return v; } catch (e) { /* try the next one */ }
+    }
+  }
+  // Decky's Router could not answer for this window: Steam keeps the same stores on the window itself, and the
+  // plugin runs inside Steam's UI, so they are usually right here
+  const w: any = doc.defaultView;
+  const own: (() => any)[] = [
+    () => w.SteamUIStore.WindowStore.GamepadUIMainWindowInstance.m_history.location.pathname,
+    () => w.SteamUIStore.GamepadUIMainWindowInstance.m_history.location.pathname,
+    () => w.App.BMainWindowInstance().m_history.location.pathname,
+  ];
+  for (const t of own) {
+    try { const v = t(); if (typeof v === "string" && v) return v; } catch (e) { /* try the next one */ }
+  }
+  return "";
+}
+
 interface AppEntry { key: string; id: number; name: string; shortcut: boolean }
 let appIdx: { t: number; byKey: Map<string, AppEntry>; byName: Map<string, string | null> } | null = null;
 
@@ -126,6 +169,7 @@ function collections(force?: boolean) {
 
 const provider: Provider = {
   getDocs: steamDocuments,
+  screen: screenOf,
   appName,
   collectionsOf: (key) => collections().byApp.get(key) || [],
   collectionName: (id) => collections().names.get(id) || "",

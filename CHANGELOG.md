@@ -25,6 +25,8 @@
 
 ### Which screens get cases
 - **Cases on the collections screen** can be switched off, so the list of collections stays flat and the cases start once you press into one. On by default, so nothing changes unless you ask.
+- **Fixed: no option about screens worked at all.** *Also on Home and game pages* did nothing either -- cases turned up everywhere whatever it was set to. Steam's UI is one single page: the window's address stays where it started no matter which screen you move to, and that address was the only thing the plugin had to go on, so Home, a game's page, a collection and the library grid all looked identical to it and every screen counted as the library. The plugin now asks Steam's own router which screen a window is on, and falls back to the address only when the router cannot be reached. A screen is also recognised by the shape of its route rather than one fixed prefix, so `/library/home` and `/home` both count, as do `/library/app/440` and `/app/440`.
+- The self-check names the screen Steam says you are on, how it was read and whether cases are on there, so this is visible in one line instead of having to be guessed from the covers.
 
 ### Shine colour (new)
 - The foil shine's colour is yours now: type a hex code under *Effects → Foil shine on hover*, as in the CSS Loader theme's "Game Cover Shine Animation Color", with six presets to hand, a live preview, and brightness and opacity sliders. Default is the same plain white as before.

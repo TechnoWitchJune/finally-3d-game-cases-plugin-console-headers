@@ -31,8 +31,26 @@ function setData(d: PushedData | null): void {
   });
 }
 
+/** The screen this window is on, from Steam's own router. This copy runs inside Steam's page, where Decky's
+ *  Router is not imported, so the same stores are looked for on the window itself. With none of them there the
+ *  engine falls back to the window's address. */
+function screenOf(doc: Document): string {
+  const w: any = doc.defaultView || window;
+  const tries: (() => any)[] = [
+    () => w.SteamUIStore.WindowStore.GamepadUIMainWindowInstance.m_history.location.pathname,
+    () => w.SteamUIStore.GamepadUIMainWindowInstance.m_history.location.pathname,
+    () => w.App.BMainWindowInstance().m_history.location.pathname,
+    () => w.Router.WindowStore.GamepadUIMainWindowInstance.m_history.location.pathname,
+  ];
+  for (const t of tries) {
+    try { const v = t(); if (typeof v === "string" && v) return v; } catch (e) { /* try the next one */ }
+  }
+  return "";
+}
+
 const prov: Provider = {
   getDocs: () => [document],
+  screen: screenOf,
   appName: (k) => (byKey.get(k) || { n: "" }).n,
   collectionsOf: (k) => collOf.get(k) || [],
   collectionName: (id) => collNames.get(id) || "",

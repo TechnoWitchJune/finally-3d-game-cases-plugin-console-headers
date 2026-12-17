@@ -1121,6 +1121,9 @@ export interface Provider {
   isShortcut?: (key: string) => boolean;
   /** how many games are in a collection, for picking the most specific one (optional) */
   collectionSize?: (id: string) => number;
+  /** The screen a window is on, as Steam's own router has it ("" when it cannot be asked). Steam's UI never
+   *  changes the document's address, so this is the only way to tell Home, a collection and a game apart. */
+  screen?: (doc: Document) => string;
 }
 
 // Cover test with no layout reads: portrait artwork (about 2:3, tolerant of 3:4) that is big enough for a capsule.
@@ -1146,7 +1149,7 @@ export function isWideCover(img: HTMLImageElement): boolean {
 
 /** Only Home shows a game as wide banner art; a wide picture anywhere else is a logo, hero or screenshot. */
 export function wideAllowed(doc: Document, s: Settings): boolean {
-  return s.homeBanner && /\/library\/home\b/.test(screenPath(doc));
+  return s.homeBanner && isHomeScreen(screenPath(doc));
 }
 
 /** Is this picture one the plugin turns into a case? Banner art only on Home, and only when that option is on. */
@@ -1272,8 +1275,22 @@ function ensureStyleEl(doc: Document, id: string, css: string): void {
 function ensureStyle(doc: Document, css: string): void { ensureStyleEl(doc, STYLE_ID, css); }
 
 // Home recent games and the game page are "other screens"; they only get cases when that option is on.
+
+/** Steam's own router, handed over by the plugin (see Provider.screen). Steam's UI is one single page: the
+ *  document's address stays where it started whatever screen you are on, so without this every screen looks
+ *  alike and nothing that depends on which screen you are on can work. */
+let routeSource: ((doc: Document) => string) | null = null;
+export function setRouteSource(fn: ((doc: Document) => string) | null): void { routeSource = fn; }
+
 export function screenPath(doc: Document): string {
-  try { return (doc.defaultView && doc.defaultView.location && doc.defaultView.location.pathname) || ""; } catch (e) { return ""; }
+  if (routeSource) {
+    try { const r = routeSource(doc); if (r) return r; } catch (e) { /* fall back on the address below */ }
+  }
+  // no router to ask: the address itself, hash included, for a build that routes through it
+  try {
+    const l = doc.defaultView && doc.defaultView.location;
+    return l ? (l.pathname || "") + (l.hash || "") : "";
+  } catch (e) { return ""; }
 }
 
 /** A collection named in the address: you have pressed into that one collection, so this is its own grid of
@@ -1288,13 +1305,19 @@ export function isCollectionsScreen(p: string): boolean {
   return /collection/i.test(p) && !COLL_ID.test(p);
 }
 
+/** Home, and a game's own page: the two screens the "also on Home and game pages" option covers. The route is
+ *  matched on its own shape rather than on one fixed prefix, so /library/home and /home both count, as do
+ *  /library/app/440 and /app/440. */
+export function isHomeScreen(p: string): boolean { return /(^|\/)home(\/|$|\?)/i.test(p); }
+export function isGamePage(p: string): boolean { return /(^|\/)app\/-?\d/i.test(p); }
+
 export function screenAllowed(doc: Document, s: Settings): boolean {
   const p = screenPath(doc);
   // Checked before "other screens": the collections screen is a library grid, so that option would let it
   // through. Pressing into a collection names it in the address and keeps its cases either way.
   if (!s.collScreen && isCollectionsScreen(p)) return false;
   if (s.otherScreens) return true;
-  if (/\/library\/home\b/.test(p) || /\/library\/app\/\d/.test(p)) return false;
+  if (isHomeScreen(p) || isGamePage(p)) return false;
   return true; // unknown paths count as the library grid
 }
 
@@ -2299,6 +2322,8 @@ export class Engine {
     this.prov = prov;
     this.owner = (opts && opts.owner) || "plugin";
     this.selfDoc = (opts && opts.selfDoc) || null;
+    // which screen each window is on comes from Steam's router when the plugin can reach it
+    setRouteSource(prov.screen || null);
   }
 
   /** While a game runs the plugin does nothing at all: no page watching, no timers, no animations.
@@ -2382,6 +2407,25 @@ export class Engine {
     let styled = false;
     this.watches.forEach((w) => { if (w.doc.getElementById(STYLE_ID)) styled = true; });
     L(styled ? "ok" : (this.watches.size ? "fail" : "skip"), "Style sheet added", styled ? "in place" : "missing");
+    // Which screen you are on, and whether the settings give it cases. Steam's UI never changes the window's own
+    // address, so when the router cannot be reached every screen looks alike and the screen options do nothing.
+    {
+      let doc: Document | null = null;
+      this.watches.forEach((w) => { if (!doc && !w.doc.hidden) doc = w.doc; });
+      if (!doc) this.watches.forEach((w) => { if (!doc) doc = w.doc; });
+      if (!doc) L("skip", "Screen Steam says you are on", "no window to ask yet");
+      else {
+        const d: Document = doc;
+        const asked = !!this.prov.screen;
+        let routed = "";
+        if (asked) { try { routed = this.prov.screen!(d) || ""; } catch (e) { routed = ""; } }
+        const p = screenPath(d);
+        const kind = isCollectionsScreen(p) ? "the collections screen" : isHomeScreen(p) ? "Home" : isGamePage(p) ? "a game's page" : "a library grid";
+        const on = screenAllowed(d, s);
+        if (!routed) L("warn", "Screen Steam says you are on", `${asked ? "Steam's router did not answer" : "no router to ask"}; going by the address "${p || "(none)"}", read as ${kind}. The options for which screens get cases need the router.`);
+        else L("ok", "Screen Steam says you are on", `"${p}", read as ${kind}: cases are ${on ? "on" : "off"} here`);
+      }
+    }
     const t = this.coverTotals();
     let nBox = 0, nImg = 0;
     this.watches.forEach((w) => w.tracked.forEach((tr) => { if (tr.mode === "box") nBox++; else nImg++; }));
@@ -2530,7 +2574,7 @@ export class Engine {
     let pageDoc: Document | null = null;
     if (key === null) {
       docs.forEach((dd) => {
-        const m = /\/library\/app\/(\d+)/.exec(screenPath(dd));
+        const m = /(?:^|\/)app\/(\d+)/.exec(screenPath(dd));
         if (m && !dd.hidden && !pageDoc) { key = normId(m[1]) || null; pageDoc = dd; }
       });
     }
