@@ -658,7 +658,7 @@ function useSettings(): Settings {
 
 type Target = { kind: "game" | "coll" | "default" | "bulk"; id: string; name: string; ids?: string[] };
 
-function Picker(props: { s: Settings; target: Target; overlay?: string; onOverlay: (base: string | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
+function Picker(props: { s: Settings; target: Target; overlay?: string; onOverlay: (base: string | null) => void; collCart?: CartId; onCart: (c: CartId | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
   const { s, target } = props;
   const colours: StyleId[] = [...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id)];
   const sets = overlaySets();
@@ -702,6 +702,23 @@ function Picker(props: { s: Settings; target: Target; overlay?: string; onOverla
               steamgriddb.com link, then come back here and the frames will be listed.
             </div>
           )}
+        </div>
+      )}
+      {target.kind === "coll" && (
+        <div>
+          <h2>Cartridge</h2>
+          <div className="c3d-hint">
+            Which cartridge the launch animation puts into the slot for this collection, when its case is a cartridge.
+            Automatic reads the collection's name and its console overlay.
+          </div>
+          <div className="c3d-seg3">
+            {(["auto", ...CART_IDS] as (CartId | "auto")[]).map((ck) => (
+              <DialogButton key={ck} className={(props.collCart || "auto") === ck ? "on" : ""}
+                onClick={() => props.onCart(ck === "auto" ? null : ck as CartId)}>
+                {CART_LABELS[ck]}
+              </DialogButton>
+            ))}
+          </div>
         </div>
       )}
       <h2>Plain colours</h2>
@@ -798,6 +815,12 @@ function CasesPage() {
     if (id) collOverlays[target.id] = id; else delete collOverlays[target.id];
     commit({ ...s, collOverlays });
   };
+  const setCollCart = (c: CartId | null) => {
+    if (!target || target.kind !== "coll") return;
+    const collCarts = { ...s.collCarts };
+    if (c) collCarts[target.id] = c; else delete collCarts[target.id];
+    commit({ ...s, collCarts });
+  };
   const setWear = (w: WearId | null) => {
     if (!target || target.kind === "default") return;
     if (target.kind === "coll") {
@@ -822,6 +845,7 @@ function CasesPage() {
     return (
       <div className="c3d-page"><style>{CSS}</style>
         <Picker s={s} target={target} overlay={target.kind === "coll" ? s.collOverlays[target.id] : undefined}
+          collCart={target.kind === "coll" ? s.collCarts[target.id] : undefined} onCart={setCollCart}
           onOverlay={setOverlay} onPick={pick} onWear={setWear} onBack={() => setTarget(null)} />
       </div>
     );

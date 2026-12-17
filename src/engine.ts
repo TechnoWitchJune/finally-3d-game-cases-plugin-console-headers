@@ -124,15 +124,31 @@ export const CARTS: Record<CartId, CartSpec> = {
   },
 };
 
-export function cartFor(s: Settings, styleId: string): CartId {
+/** The cartridge a look asks for, or null when it does not name one. */
+export function cartForOrNull(s: Settings, styleId: string): CartId | null {
   if (!isStyleId(styleId)) {
     const own = s.tplCarts[styleId];
     if (own && own !== "auto") return own;
     const g = guessCart(styleId);
     if (g) return g;
   }
-  const g = guessCart(styleId === "red" ? "switch" : styleId);
-  return g || s.cart;
+  return guessCart(styleId === "red" ? "switch" : styleId);
+}
+
+export function cartFor(s: Settings, styleId: string): CartId {
+  return cartForOrNull(s, styleId) || s.cart;
+}
+
+/** A collection's own cartridge, the smallest collection winning, as with overlays. */
+export function collCartFor(s: Settings, collections: string[], collectionSize: (id: string) => number): CartId | null {
+  let best: CartId | null = null, bestN = Infinity, bestId = "";
+  for (const c of collections) {
+    const v = s.collCarts[c];
+    if (!v || CART_IDS.indexOf(v) < 0) continue;
+    const n = collectionSize(c);
+    if (n < bestN || (n === bestN && c < bestId)) { best = v; bestN = n; bestId = c; }
+  }
+  return best;
 }
 
 /** Consoles whose disc is the small 80 mm kind. */
@@ -517,6 +533,7 @@ export interface Settings {
   games: Record<string, StyleId>;        // per-game look, key = app id
   collections: Record<string, StyleId>;  // per-collection look, key = collection id
   collOverlays: Record<string, string>;  // per-collection console overlay, key = collection id, value = the console name
+  collCarts: Record<string, CartId>;     // per-collection cartridge, key = collection id
   defaultOverlay: string;                // console overlay for every game no collection or look covers ("" = none)
 }
 
@@ -529,7 +546,7 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
   spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
-  customs: [], games: {}, collections: {}, collOverlays: {}, defaultOverlay: "",
+  customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, defaultOverlay: "",
 };
 
 const STORE_KEY = "sanso-3d-game-cases";
@@ -569,6 +586,13 @@ function cleanMap(m: any, customs: CustomColor[]): Record<string, StyleId> {
 function cleanNames(m: any): Record<string, string> {
   const out: Record<string, string> = {};
   if (m && typeof m === "object") for (const k of NAMEABLE) if (typeof m[k] === "string") out[k] = m[k].slice(0, 24);
+  return out;
+}
+
+/** Per-collection settings, keyed by Steam's collection id. */
+function cleanIdMap<T>(m: any, ok: (v: any) => boolean): Record<string, T> {
+  const out: Record<string, T> = {};
+  if (m && typeof m === "object") for (const k of Object.keys(m)) if (ok(m[k])) out[k] = m[k];
   return out;
 }
 
@@ -690,6 +714,7 @@ export function sanitize(x: any): Settings {
     collections: stripOverlays(cleanMap(x.collections, customs)),
     collOverlays: migrateOverlays(x),
     defaultOverlay: cleanBase(x.defaultOverlay),
+    collCarts: cleanIdMap<CartId>(x.collCarts, (v) => CART_IDS.indexOf(v) >= 0),
   };
 }
 
@@ -1379,7 +1404,22 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?
   // with the sleeve, real keepcase corners: rounder plastic, the jewel case stays sharp
   const shape = s.sleeve ? { ...base, radius: SLEEVE_R[shapeId] } : base;
   const info = s.playWear && appid ? prov.playInfo(appid) : null;
-  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info), cart: cartFor(s, key), miniDisc: miniDiscFor(s, key) };
+  return { style, pal: paletteFor(s, style), shapeId, shape, depthPx: Math.max(3, Math.round(s.depth * shape.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
+}
+
+/** A collection called "GBA" used to get the default card: the look it resolves to is "grey", which says nothing
+ *  about the console, so the name was never read. It is read here, after anything set by hand. */
+function cartOf(s: Settings, key: string, colls: string[], prov: Provider, size: (id: string) => number): CartId {
+  const own = collCartFor(s, colls, size);
+  if (own) return own;
+  // a console overlay was chosen for this collection: that is a deliberate choice, so it comes first
+  if (!isStyleId(key)) { const g = cartForOrNull(s, key); if (g) return g; }
+  // then the collection's own name. It beats the look, because the look was itself guessed from that name and
+  // loses the detail on the way: "Nintendo DS" guesses the look "red", whose cartridge is the Switch card.
+  for (const c of colls) { const g = guessCart(prov.collectionName(c)); if (g) return g; }
+  const byLook = cartForOrNull(s, key);
+  if (byLook) return byLook;
+  return s.cart;
 }
 
 class DocWatch {
