@@ -4,7 +4,7 @@
 
 ### Cartridges per console (new)
 - The launch animation knows six cartridges now, not one: **Switch card, DS card, 3DS card, NES cart, SNES cart and GBA cart**, each with its own size, outline, label and plastic. A console cartridge is pushed home with a heavier clunk than a card clicking in.
-- **GameCube's small disc**: an 80 mm disc in a smaller well, instead of a full-size 120 mm one. Also used by the Wii looks.
+- **GameCube's small disc**: an 80 mm disc in a smaller well, instead of a full-size 120 mm one. Also used by the Wii looks. It is set **per collection** (press a collection in *Looks → Collections* → *Disc size*), because one console frame can be shared by collections that want different discs; left on Automatic it is read from the collection's console overlay, so a GameCube or Wii frame still gets the small disc with no setup.
 - The **GBA cartridge** is drawn as one: a wide grey slab with the label across the top, a ridged lip along the bottom and the contacts recessed behind it. It used to be a tall, dark, notched card, which is a Switch game card. Its landscape label is printed with the game's **banner art**, since a portrait cover cropped into that strip shows only the middle of the cover; the case itself keeps the cover.
 - Both are picked from the name, so an overlay or collection called SNES, GBA, 3DS, Famicom or GameCube gets the right one with no setup. Each overlay can also be set by hand, and there is a default for everything else under *Case shape*.
 
@@ -13,7 +13,7 @@
 - Overlays belong to a **collection**, not to the look system: press a collection and pick its console. Every game in it gets that console's printed cover with its own art inside the window. Only collections you actually set one on count, and if a game is in two of them the smaller collection wins, so a 40-game "PS3" beats a 300-game "Favourites" and never flips between restarts. Overlays set the old way are moved across for you.
 - The self-check counts how many covers really show their overlay. A cover Steam draws without a wrapper element has nowhere to put the frame and quietly falls back to its plain colour, which looked like the overlay only working on some games.
 - **A console takes two frames**: a tall one for the normal covers and a wide one for Home's banner art. Give both the same name and they pair up; which slot a frame lands in is decided by the picture's own shape, so a file dropped into the folder by hand lands right either way. A console with only one frame still works, and that frame is fitted to the other shape rather than stretched.
-- Case shape, cartridge and small-disc settings belong to the console, so its two frames always agree.
+- Case shape and cartridge settings belong to the console, so its two frames always agree. Disc size is a collection's own setting instead.
 - **A default console overlay**, under Colours, for every game no collection overlay and no look of its own covers. A game's or collection's own look still wins over it, so it behaves like the default colour it stands in for.
 - Overlays can be removed from the panel, and any game or collection using one is cleaned up with it.
 - Only `https://…steamgriddb.com` addresses are accepted, the file type is checked from its first bytes (not its name), and the size is capped at 2 MB.

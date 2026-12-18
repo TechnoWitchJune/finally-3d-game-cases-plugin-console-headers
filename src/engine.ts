@@ -160,15 +160,18 @@ export function collCartFor(s: Settings, collections: string[], collectionSize: 
   return collPick(s.collCarts, collections, collectionSize, (v) => CART_IDS.indexOf(v) >= 0);
 }
 
+/** The small-disc choice a collection was given by hand, or null when it was left automatic. */
+export function collMiniDiscFor(s: Settings, collections: string[], collectionSize: (id: string) => number): boolean | null {
+  return collPick(s.collMiniDisc, collections, collectionSize, (v) => typeof v === "boolean");
+}
+
 /** Consoles whose disc is the small 80 mm kind. */
 export function guessMini(name: string): boolean {
   return /game ?cube|\bgcn?\b|\bwii\b|wii ?u/i.test(name || "");
 }
 
-/** Is this look's disc the small kind? Set by hand if you have, else read from the name. */
-export function miniDiscFor(s: Settings, styleId: string): boolean {
-  const own = s.miniDisc[styleId];
-  if (typeof own === "boolean") return own;
+/** Is this look's disc the small kind? Read off a console overlay's name, else built into the look. */
+export function miniDiscFor(styleId: string): boolean {
   if (!isStyleId(styleId)) return guessMini(styleId);
   return styleId === "purple" || styleId === "wee" || styleId === "wee2";
 }
@@ -503,7 +506,6 @@ export interface Settings {
   tplShapes: Record<string, ShapeId | "auto">; // case shape per console overlay, key = console name
   cart: CartId;                          // which cartridge goes in when the shape is a cartridge
   tplCarts: Record<string, CartId | "auto">;   // that, per console overlay (key = console name)
-  miniDisc: Record<string, boolean>;     // GameCube-sized (80mm) disc, per console overlay (key = console name)
   wear: WearId;                          // default wear
   playWear: boolean;                     // wear follows how much you played the game
   wearSpeed: "slow" | "normal" | "fast"; // how quickly playtime wears a case
@@ -535,6 +537,7 @@ export interface Settings {
   collOverlays: Record<string, string>;  // per-collection console overlay, key = collection id, value = the console name
   collCarts: Record<string, CartId>;     // per-collection cartridge, key = collection id
   collShapes: Record<string, ShapeId>;   // per-collection case shape, key = collection id
+  collMiniDisc: Record<string, boolean>; // per-collection GameCube-sized (80mm) disc, key = collection id
   defaultOverlay: string;                // console overlay for every game no collection or look covers ("" = none)
   overlaysOn: boolean;                   // console overlays at all (off = plain coloured cases everywhere)
 }
@@ -547,8 +550,8 @@ export function withLessMotion(s: Settings, onBattery: boolean): Settings {
 
 export const DEFAULTS: Settings = {
   enabled: true, angle: 32, depth: 24, color: "black", gloss: true, shadow: true, band: true,
-  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, miniDisc: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, collScreen: true, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
-  customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, collShapes: {}, defaultOverlay: "", overlaysOn: true,
+  spineTitle: false, float: true, idleTilt: 0, autoGuess: true, names: {}, shape: "auto", tplShapes: {}, cart: "switch", tplCarts: {}, wear: "none", playWear: false, wearSpeed: "normal", insertAnim: false, insertTarget: "auto", wears: {}, gameWears: {}, fallback: "auto", safeMode: false, checkedOnce: false, shine: true, shineColor: "#ffffff", shineOpacity: 60, shineBright: 100, otherScreens: false, homeBanner: false, collScreen: true, sleeve: true, pickup: true, neighbors: true, speed: "normal", insertSound: true, insertWhen: "before", ejectAnim: false, lessMotion: "off",
+  customs: [], games: {}, collections: {}, collOverlays: {}, collCarts: {}, collShapes: {}, collMiniDisc: {}, defaultOverlay: "", overlaysOn: true,
 };
 
 const STORE_KEY = "sanso-3d-game-cases";
@@ -686,7 +689,6 @@ export function sanitize(x: any): Settings {
     tplShapes: cleanTplShapes(x.tplShapes),
     cart: CART_IDS.indexOf(x.cart) >= 0 ? x.cart : DEFAULTS.cart,
     tplCarts: cleanTplMap(x.tplCarts, (v) => v === "auto" || CART_IDS.indexOf(v) >= 0),
-    miniDisc: cleanTplMap(x.miniDisc, (v) => typeof v === "boolean"),
     wear: WEAR_IDS.indexOf(x.wear) >= 0 ? x.wear : DEFAULTS.wear,
     playWear: b(x.playWear, DEFAULTS.playWear),
     wearSpeed: x.wearSpeed === "slow" || x.wearSpeed === "fast" ? x.wearSpeed : "normal",
@@ -720,6 +722,7 @@ export function sanitize(x: any): Settings {
     overlaysOn: b(x.overlaysOn, DEFAULTS.overlaysOn),
     collCarts: cleanIdMap<CartId>(x.collCarts, (v) => CART_IDS.indexOf(v) >= 0),
     collShapes: cleanIdMap<ShapeId>(x.collShapes, (v) => SHAPE_IDS.indexOf(v) >= 0),
+    collMiniDisc: cleanIdMap<boolean>(x.collMiniDisc, (v) => typeof v === "boolean"),
   };
 }
 
@@ -1531,7 +1534,9 @@ export function lookFor(s: Settings, prov: Provider, appid: string | null, wide?
   // The top band is part of the printed front, so it keeps the frame's own colour: the chosen colour is the plastic
   // around it - spine, edges, back and the side the case turns on.
   const pal = body ? { ...paletteFor(s, body), band: paletteFor(s, style).band } : paletteFor(s, style);
-  return { style, pal, shapeId, shape, depthPx: Math.max(3, Math.round(s.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: miniDiscFor(s, key) };
+  // a collection's own small-disc choice beats the console's guess
+  const collMini = collMiniDiscFor(s, colls, size);
+  return { style, pal, shapeId, shape, depthPx: Math.max(3, Math.round(s.depth)), wear: resolveWear(s, appid, colls, info), cart: cartOf(s, key, colls, prov, size), miniDisc: collMini === null ? miniDiscFor(key) : collMini };
 }
 
 /** A collection called "GBA" used to get the default card: the look it resolves to is "grey", which says nothing

@@ -404,9 +404,9 @@ async function deleteTemplateNow(name: string): Promise<string> {
   const key = "tpl:" + name;
   const ov = { ...current.collOverlays };
   Object.keys(ov).forEach((k) => { if (ov[k] === key) delete ov[k]; });
-  const shapes = { ...current.tplShapes }, carts = { ...current.tplCarts }, mini = { ...current.miniDisc };
-  delete shapes[key]; delete carts[key]; delete mini[key];
-  commit({ ...current, collOverlays: ov, tplShapes: shapes, tplCarts: carts, miniDisc: mini,
+  const shapes = { ...current.tplShapes }, carts = { ...current.tplCarts };
+  delete shapes[key]; delete carts[key];
+  commit({ ...current, collOverlays: ov, tplShapes: shapes, tplCarts: carts,
     color: current.color === key ? "black" : current.color });
   await loadTemplatesNow();
   return `Removed "${name}".`;
@@ -708,12 +708,13 @@ function useSettings(): Settings {
 
 type Target = { kind: "game" | "coll" | "default" | "bulk"; id: string; name: string; ids?: string[] };
 
-function Picker(props: { s: Settings; target: Target; overlay?: string; onOverlay: (base: string | null) => void; collCart?: CartId; onCart: (c: CartId | null) => void; collShape?: ShapeId; onShape: (sh: ShapeId | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
+function Picker(props: { s: Settings; target: Target; overlay?: string; onOverlay: (base: string | null) => void; collCart?: CartId; onCart: (c: CartId | null) => void; collShape?: ShapeId; onShape: (sh: ShapeId | null) => void; collMini?: boolean; onMini: (v: boolean | null) => void; onPick: (id: StyleId | null) => void; onWear: (w: WearId | null) => void; onBack: () => void }) {
   const { s, target } = props;
   const colours: StyleId[] = [...STYLE_IDS, ...s.customs.map((c) => "custom:" + c.id)];
   const sets = overlaySets();
   const cur = target.kind === "game" ? s.games[target.id] : target.kind === "coll" ? s.collections[target.id] : target.kind === "default" ? s.color : undefined;
   const curWear = target.kind === "coll" ? s.wears[target.id] : target.kind === "game" ? s.gameWears[target.id] : undefined;
+  const curMini = typeof props.collMini === "boolean" ? props.collMini : null;
   const button = (id: StyleId) => (
     <DialogButton key={id} className={cur === id ? "on" : ""} onClick={() => props.onPick(id)}>
       <Swatch s={s} id={id} /><span className="nm">{styleLabel(s, id)}</span>
@@ -779,6 +780,21 @@ function Picker(props: { s: Settings; target: Target; overlay?: string; onOverla
               <DialogButton key={ck} className={(props.collCart || "auto") === ck ? "on" : ""}
                 onClick={() => props.onCart(ck === "auto" ? null : ck as CartId)}>
                 {CART_LABELS[ck]}
+              </DialogButton>
+            ))}
+          </div>
+          <h2>Disc size</h2>
+          <div className="c3d-hint">
+            Which disc the launch animation puts into the slot for this collection, when its case is not a cartridge.
+            Automatic reads this collection's console overlay, so a GameCube or Wii frame already gets the small one.
+            {curMini === null
+              ? ` Automatic: ${miniDiscFor(props.overlay || cur || (s.autoGuess ? guessStyle(target.name, s) : null) || s.color) ? "small" : "full-size"}.`
+              : ""}
+          </div>
+          <div className="c3d-seg3">
+            {([[null, "Automatic"], [false, "Full-size (120 mm)"], [true, "Small (80 mm)"]] as [boolean | null, string][]).map(([v, lbl]) => (
+              <DialogButton key={lbl} className={curMini === v ? "on" : ""} onClick={() => props.onMini(v)}>
+                {lbl}
               </DialogButton>
             ))}
           </div>
@@ -896,6 +912,12 @@ function CasesPage() {
     if (c) collCarts[target.id] = c; else delete collCarts[target.id];
     commit({ ...s, collCarts });
   };
+  const setCollMini = (v: boolean | null) => {
+    if (!target || target.kind !== "coll") return;
+    const collMiniDisc = { ...s.collMiniDisc };
+    if (v === null) delete collMiniDisc[target.id]; else collMiniDisc[target.id] = v;
+    commit({ ...s, collMiniDisc });
+  };
   const setWear = (w: WearId | null) => {
     if (!target || target.kind === "default") return;
     if (target.kind === "coll") {
@@ -922,6 +944,7 @@ function CasesPage() {
         <Picker s={s} target={target} overlay={target.kind === "coll" ? s.collOverlays[target.id] : undefined}
           collCart={target.kind === "coll" ? s.collCarts[target.id] : undefined} onCart={setCollCart}
           collShape={target.kind === "coll" ? s.collShapes[target.id] : undefined} onShape={setCollShape}
+          collMini={target.kind === "coll" ? s.collMiniDisc[target.id] : undefined} onMini={setCollMini}
           onOverlay={setOverlay} onPick={pick} onWear={setWear} onBack={() => setTarget(null)} />
       </div>
     );
@@ -986,6 +1009,7 @@ function CasesPage() {
                     ? `Overlay: ${styleLabel(s, s.collOverlays[c.id])}${own ? ` - ${styleLabel(s, own)} case` : ""}`
                     : own ? styleLabel(s, own) : guess ? `Auto: ${styleLabel(s, guess)}` : "Default"}
                   {s.collShapes[c.id] ? ` - ${SHAPE_LABELS[s.collShapes[c.id]]}` : ""}
+                  {typeof s.collMiniDisc[c.id] === "boolean" ? (s.collMiniDisc[c.id] ? " - small disc" : " - full-size disc") : ""}
                   {wear ? ` - ${WEAR_LABELS[wear]}` : ""}
                 </span>
               </DialogButton>
@@ -1125,12 +1149,6 @@ function CasesPage() {
                       {CART_LABELS[ck]}
                     </DialogButton>
                   ))}
-                </div>
-                <div style={{ marginTop: 8 }}>
-                  <ToggleField label="Small disc (GameCube)"
-                    description={"An 80 mm disc in a smaller well, instead of a full-size 120 mm one" + (real === "cartridge" ? " (used only if this console's case is not a cartridge)" : "")}
-                    checked={miniDiscFor(s, base)}
-                    onChange={(v: boolean) => commit({ ...s, miniDisc: { ...s.miniDisc, [base]: v } })} />
                 </div>
               </div>
             );
